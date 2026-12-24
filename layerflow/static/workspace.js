@@ -1,6 +1,8 @@
 import {$,$$,actions,attr,button,cancel,close,documentPages,empty,esc,icon,iconBtn,inLayerFlow,link,
   modal,nav,notice,origins,pages,stamp,state,status,title,toast} from './ui.js'
 
+import {folderSwitcher} from './folder-presets.js'
+
 const appMark='<img class="app-mark" src="/static/mark.svg" alt="" width="21" height="21">'
 const toolStyles={
   text_stats:['align-left','indigo'], csv_summary:['chart-no-axes-combined','teal'],
@@ -68,6 +70,7 @@ export function moduleBar(){
   return `<section class="module-bar">
     <a href="#layerflow">${appMark}LayerFlow</a>
     <nav aria-label="LayerFlow" id="layer-nav">${documentPages.map(page=>`<a href="#${page}" ${state.page===page?'aria-current="page"':''}>${icon(pages[page][0],16)}${pages[page][1]}</a>`).join('')}</nav>
+    ${folderSwitcher()}
     <a class="watch-state ${watch?'watching':''}" href="#settings">${icon('radio',16)}監視 ${watch?'オン':'オフ'}</a>
   </section>`
 }
@@ -227,7 +230,7 @@ export function preferences(){
       <div class="setting-line"><div><h3>AI 連携</h3><p>MCP の実行権限と接続設定を確認します。</p></div>${link('接続設定','go','data-page="ai"')}</div>
     </section>
     <section class="card setting"><h2>${icon('puzzle',19)}アプリ</h2>
-      <div class="setting-line"><div><h3>LayerFlow</h3><p>原本と変換結果の保存先、フォルダ監視を設定します。</p></div>${link('フォルダ設定','go','data-page="settings"')}</div>
+      <div class="setting-line"><div><h3>LayerFlow</h3><p>入力・出力フォルダの登録と切り替え、フォルダ監視を設定します。</p></div>${link('フォルダ設定','go','data-page="settings"')}</div>
     </section>
     <section class="card setting"><h2>${icon('info',19)}ToolDock について</h2>
     <p>バージョン ${esc(d.version)} ・ ${d.demo?'デモ環境':'ローカル環境'}　${link('使い方','help')}</p></section></div>`

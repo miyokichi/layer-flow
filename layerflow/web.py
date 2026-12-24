@@ -23,7 +23,7 @@ from .catalog import Catalog
 from .demo import prepare_folder_demo
 from .engine import Engine, Session, Watcher
 from .locations import Folders
-from .models import Approval, Browse, Locations, Rule, Selection, Settings
+from .models import Approval, Browse, FolderPreset, Locations, Rule, Selection, Settings
 from .models import Request as Model
 from .paths import Problem, inside, linked, relative
 from .platform import Platform, Scheduler
@@ -220,6 +220,22 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
     @app.post("/api/locations/check")
     def check_locations(data: Locations, current: Engine = active_engine):
         return folders(current).validate(data).public()
+
+    @app.get("/api/locations/presets")
+    def folder_presets(current: Engine = active_engine):
+        return folders(current).presets()
+
+    @app.post("/api/locations/presets", status_code=201)
+    def add_preset(data: FolderPreset, current: Engine = active_engine):
+        return folders(current).save_preset(data)
+
+    @app.put("/api/locations/presets/{key}")
+    def edit_preset(key: str, data: FolderPreset, etag: str, current: Engine = active_engine):
+        return folders(current).save_preset(data, key, etag)
+
+    @app.delete("/api/locations/presets/{key}")
+    def remove_preset(key: str, etag: str, current: Engine = active_engine):
+        return folders(current).delete_preset(key, etag)
 
     @app.put("/api/locations")
     def save_locations(data: Locations, current: Engine = active_engine):

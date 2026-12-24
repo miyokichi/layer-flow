@@ -1,6 +1,7 @@
 import {state, esc, attr, icon, button, iconBtn, link, pill, toggle, title, notice, empty, status, summary,
   count, bytes, stats, ago, stamp, origins, scriptById, fileIcon, fmtBadge, option} from './ui.js'
 import {locationsPanel} from './locations.js'
+import {presetLibrary} from './folder-presets.js'
 import {toolIcon,pinButton} from './workspace.js'
 
 export const folderSettings=()=>button('フォルダ設定','folder-cog','go','','data-page="settings"')
@@ -197,10 +198,12 @@ export function scriptsView() {
 }
 export function settingsView() {
   const d=state.data
-  return title('フォルダ設定','','資料の保存先と自動変換の動作を管理します。') +
-    `<div class="settings-wrap">
+  return title('フォルダ設定',button('フォルダを登録','plus','new-preset','primary add-preset'),
+    '入力と出力を個別に登録したり、セットにしてまとめて切り替えたりできます。')+
+    `<div class="folder-settings">
       ${locationsPanel()}
-      <section class="card setting"><h2>${icon('radio',20)}フォルダ監視</h2>
+      ${presetLibrary()}
+      <section class="card setting watch-settings"><h2>${icon('radio',20)}フォルダ監視</h2>
         <div class="setting-line"><div><h3>自動変換</h3><p>起動中に追加・更新された原本を検出し、有効なルールを実行します。</p></div>
           ${toggle(d.settings.watch,'自動変換','watch')}</div>
         <div class="setting-line"><div><h3>スキャン間隔</h3><p>2 回続けてファイルのサイズと更新日時が同じ場合に実行します。</p></div>

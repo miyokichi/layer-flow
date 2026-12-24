@@ -8,8 +8,8 @@ from pathlib import Path
 from .automation import JobSpec, ScheduleSpec
 from .builtin_tools import EXAMPLES
 from .engine import Engine
-from .locations import DEMO_FOLDERS, DEMO_SHARE
-from .models import Rule, Selection, default_rules
+from .locations import DEMO_FOLDERS, DEMO_SHARE, Folders
+from .models import FolderPreset, Rule, Selection, default_rules
 from .paths import Problem, linked
 from .platform import Platform
 
@@ -67,6 +67,7 @@ def load_demo(engine: Engine) -> None:
         if not _synthetic(marker):
             raise Problem("デモ専用のフォルダを確認してください。")
         sample_jobs(engine)
+        sample_folders(engine)
         return
     if (
         linked(marker)
@@ -76,6 +77,7 @@ def load_demo(engine: Engine) -> None:
         or any(p.name != ".layerflow-work" for p in ws.silver.iterdir())
         or db.rules() != dict(default_rules())
         or db.history()
+        or db.folder_presets()
         or Platform(engine).automation.jobs()
         or db.settings().watch
         or (ws.home / "layerflow.toml").exists()
@@ -102,6 +104,7 @@ def load_demo(engine: Engine) -> None:
                 add(name)
     marker.write_text("synthetic", encoding="utf-8")
     sample_jobs(engine)
+    sample_folders(engine)
 
 
 def _initial_jobs(platform: Platform):
@@ -200,3 +203,42 @@ def prepare_folder_demo(home: Path):
             target = target.with_name("共有_" + target.name)
             target.parent.mkdir(exist_ok=True, parents=True)
             target.write_bytes(archive.read(entry))
+
+
+def sample_folders(engine: Engine):
+    """Offer a real switch in a synthetic demo without changing the current settings."""
+    ws = engine.ws
+    marker = ws.state / "sample-folders"
+    if (
+        marker.exists()
+        or linked(marker)
+        or not _synthetic(ws.state / "demo")
+        or ws.customized
+        or (ws.home / "layerflow.toml").exists()
+        or engine.db.folder_presets()
+        or engine.db.rules() != DEMO_RULES
+    ):
+        return
+    prepare_folder_demo(ws.home)
+    share = ws.home / DEMO_SHARE
+    source, dest = (str(share / DEMO_FOLDERS[k]) for k in ("bronze", "silver"))
+    book = Folders(ws, engine.db, limited=True)
+    for item in (
+        FolderPreset(
+            kind="pair",
+            name="全社資料",
+            bronze=str(ws.bronze),
+            silver=str(ws.silver),
+            bronze_read_only=False,
+        ),
+        FolderPreset(kind="pair", name="部門資料", bronze=source, silver=dest),
+        FolderPreset(kind="bronze", name="営業部", bronze=str(ws.bronze / "営業部")),
+        FolderPreset(kind="bronze", name="経理部", bronze=str(ws.bronze / "経理部")),
+        FolderPreset(kind="silver", name="部門用の出力先", silver=dest),
+    ):
+        try:
+            book.save_preset(item)
+        except (OSError, Problem):
+            # A user may have removed or changed the synthetic folders already.
+            continue
+    marker.write_bytes(b"synthetic")

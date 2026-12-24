@@ -120,6 +120,34 @@ class Locations(Request):
     revision: str = Field(min_length=1, max_length=64)
     create_silver: bool = Field(default=False, strict=True)
     repair_silver: bool = Field(default=False, strict=True)
+    # The GUI can select either a pair or two separate saved folders.
+    preset_versions: dict[str, str] = Field(default_factory=dict, max_length=2)
+
+
+class FolderPreset(Request):
+    kind: Literal["pair", "bronze", "silver"]
+    name: str = Field(min_length=1, max_length=80)
+    bronze: str | None = Field(default=None, min_length=1, max_length=4096)
+    silver: str | None = Field(default=None, min_length=1, max_length=4096)
+    bronze_read_only: bool = Field(default=True, strict=True)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        name = unicodedata.normalize("NFC", value.strip())
+        if not name or any(unicodedata.category(c) == "Cc" for c in name):
+            raise ValueError("登録名を入力してください。改行や制御文字は使えません。")
+        return name
+
+    @model_validator(mode="after")
+    def valid_paths(self) -> Self:
+        if (self.bronze is not None) != (self.kind != "silver") or (self.silver is not None) != (
+            self.kind != "bronze"
+        ):
+            raise ValueError("登録の種類に合わせて入力・出力フォルダを指定してください。")
+        if self.kind == "silver":
+            self.bronze_read_only = True
+        return self
 
 
 class Browse(Request):

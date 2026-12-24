@@ -26,6 +26,12 @@ flowchart TD
 - 資料管理は「アプリ」内の [LayerFlow](layerflow.md) に集約しています。概要、ファイル一覧、変換ルールでは資料のカタログを読み込みます。「フォルダ設定」は一覧の走査を省けるので、共有先の接続を変更する場合は `#settings` に直接移動できます。
 - AI の `mcp --no-layerflow` は、公開を許可した汎用ツールと関連するジョブ・予定・履歴に限定します。資料用の MCP 操作は登録しません。GUI の軽量な読み込みオプションとは別の権限設定です。
 
+### フォルダ登録と切り替え
+
+`GET /api/locations/presets` は使用先に関係なくワークスペースの登録一覧を返します。`POST` で `pair`、`bronze`、`silver` の各種類を登録し、編集・解除は `/api/locations/presets/{id}?etag=...` に `PUT` または `DELETE` を送ります。登録内容は SQLite の `folder_presets` に保存します。登録時には使用中の `locations` とその `revision` を変更しません。
+
+GUI は選択したパス、入力の読み取り専用設定、使用先の `revision`、選択元の ID と `etag` の対応表 `preset_versions` を `POST /api/locations/check` に送り、確認後に `PUT /api/locations` で反映します。反映時にも内容を検証し、保存先の変更と監視・予定の停止を同じトランザクションで行います。MCP に登録一覧や保存先を変更する操作は公開しません。
+
 ## 拡張する場所
 
 | 目的 | 担当 |

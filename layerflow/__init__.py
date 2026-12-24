@@ -3,4 +3,4 @@
 from .registry import converter, tool
 
 __all__ = ["converter", "tool"]
-__version__ = "2.1.0"
+__version__ = "2.2.0"

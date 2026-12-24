@@ -8,12 +8,16 @@ import uuid
 from contextlib import contextmanager
 
 from . import automation
-from .models import Rule, Settings, default_rules
+from .models import FolderPreset, Rule, Settings, default_rules, folded
 from .paths import Problem, Workspace, location_record, now
 from .registry import Script, discover
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS folder_presets(
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, name_key TEXT NOT NULL,
+    spec TEXT NOT NULL, etag TEXT NOT NULL, UNIQUE(kind, name_key)
+);
 CREATE TABLE IF NOT EXISTS rules(
     id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, spec TEXT NOT NULL, updated TEXT NOT NULL
 );
@@ -126,7 +130,53 @@ class Store:
         if not ok:
             raise Problem("保存先が変更されました。再読み込みして対象を確認してください。", 409)
 
-    def save_locations(self, workspace: Workspace, *, reconnect: bool = False) -> bool:
+    def folder_presets(self) -> list[dict]:
+        with self.db() as db:
+            rows = db.execute("SELECT id, spec, etag FROM folder_presets ORDER BY name_key, id")
+            return [dict(json.loads(r["spec"]), id=r["id"], etag=r["etag"]) for r in rows]
+
+    def require_presets(self, db, versions: dict[str, str]):
+        for key, etag in versions.items():
+            row = db.execute("SELECT etag FROM folder_presets WHERE id=?", (key,)).fetchone()
+            if not row or row["etag"] != etag:
+                raise Problem("登録内容が変更されました。再読み込みして選び直してください。", 409)
+
+    def save_preset(self, spec: FolderPreset, key: str | None, etag: str | None) -> str:
+        """Edit the folder list independently from the active roots and their revision."""
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.require_current(db)
+            if key is not None:
+                self.require_presets(db, {key: etag or ""})
+            else:
+                key = identifier()
+            try:
+                db.execute(
+                    """INSERT INTO folder_presets(id, kind, name_key, spec, etag) VALUES(?,?,?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, name_key=excluded.name_key,
+                    spec=excluded.spec, etag=excluded.etag""",
+                    (key, spec.kind, folded(spec.name), spec.model_dump_json(), identifier()),
+                )
+            except sqlite3.IntegrityError:
+                raise Problem(
+                    "この名前はすでに登録されています。別の登録名を入力してください。", 409
+                ) from None
+        return key
+
+    def delete_preset(self, key: str, etag: str):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.require_current(db)
+            self.require_presets(db, {key: etag})
+            db.execute("DELETE FROM folder_presets WHERE id=?", (key,))
+
+    def save_locations(
+        self,
+        workspace: Workspace,
+        *,
+        reconnect: bool = False,
+        preset_versions: dict[str, str] | None = None,
+    ) -> bool:
         """Commit folder change and stop polling in the same transaction."""
         record = {"revision": workspace.revision}
         if workspace.customized:
@@ -138,6 +188,7 @@ class Store:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             self.require_current(db)
+            self.require_presets(db, preset_versions or {})
             paused = False
             if self.scope != workspace.scope or reconnect:
                 config = Settings.model_validate_json(

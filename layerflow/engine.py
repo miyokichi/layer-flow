@@ -109,7 +109,9 @@ class Engine(Runner):
         with self.exclusive():
             proposal = Folders(self.ws, self.db, limited=limited).validate(data, apply=True)
             paused = self.db.save_locations(
-                proposal.workspace, reconnect=proposal.repair_silver or proposal.create_silver
+                proposal.workspace,
+                reconnect=proposal.repair_silver or proposal.create_silver,
+                preset_versions=data.preset_versions,
             )
             return {**proposal.public(), "paused": paused, "revision": proposal.workspace.revision}
 

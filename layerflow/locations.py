@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 
-from .models import Browse, Locations
+from .models import Browse, FolderPreset, Locations, folded
 from .paths import (
     INVALID,
     RESERVED,
@@ -190,6 +190,7 @@ class Folders:
             )
         return {
             "revision": self.ws.revision,
+            "presets": self.presets(),
             "bronze_read_only": self.ws.bronze_read_only,
             "limited": self.limited,
             "windows": os.name == "nt",
@@ -262,33 +263,110 @@ class Folders:
             "offset": request.offset,
         }
 
-    def validate(self, data: Locations, *, apply: bool = False) -> Proposal:
-        if data.revision != self.ws.revision:
-            raise Problem("別の画面で保存先が変更されました。再読み込みしてからお試しください。", 409)
+    def presets(self) -> list[dict]:
+        """List local metadata only. An unavailable share must never block switching."""
+        rows = []
+        for row in self.db.folder_presets():
+            for layer in ("bronze", "silver"):
+                if row[layer] is not None:
+                    path = clean_root(self.ws.home, row[layer])
+                    if not self._allowed(path, layer):
+                        break
+                    row[layer] = str(path)
+            else:
+                rows.append(row)
+        return rows
+
+    def preset(self, key: str, etag: str) -> dict:
+        entry = next((p for p in self.presets() if p["id"] == key), None)
+        if not entry:
+            raise Problem("フォルダの登録が見つかりません。一覧を更新してください。", 404)
+        if entry["etag"] != etag:
+            raise Problem("登録内容が変更されました。再読み込みして選び直してください。", 409)
+        return entry
+
+    def save_preset(self, data: FolderPreset, key: str | None = None, etag: str = "") -> dict:
         self.db.require_current()
-        bronze = self._parse(data.bronze, "bronze")
-        silver = self._parse(data.silver, "silver")
-        draft = replace(
-            self.ws,
-            bronze=bronze,
-            silver=silver,
-            bronze_read_only=data.bronze_read_only,
-            revision=identifier(),
+        old = self.preset(key, etag) if key is not None else None
+        if old and old["kind"] != data.kind:
+            raise Problem("種類を変更する場合は新しく登録してください。")
+        entries = [p for p in self.presets() if p["id"] != key]
+        if any(p["kind"] == data.kind and folded(p["name"]) == folded(data.name) for p in entries):
+            raise Problem("この名前はすでに登録されています。別の登録名を入力してください。", 409)
+
+        # Renaming an offline bookmark must not require network access.
+        rename = old and all(
+            old[k] == getattr(data, k) for k in ("bronze", "silver", "bronze_read_only")
         )
-        draft.validate_layout()
-        _readable(bronze, "Bronze")
-        if not data.bronze_read_only and not os.access(bronze, os.W_OK):
-            raise Problem(
-                "Bronze に追加する権限がありません。「読み取り専用」をオンにしてください。", 403
-            )
-        if _same_tree(bronze, silver) or any(
-            _same_tree(root, private)
-            for root in (bronze, silver)
-            for private in (draft.plugins, draft.state)
-        ):
-            raise Problem("Bronze、Silver、管理用フォルダは同じ場所や親子関係にできません。")
-        if silver != self.ws.silver and overlap(silver, self.ws.bronze):
+
+        def root(layer: str) -> Path | None:
+            path = getattr(data, layer)
+            if path is None:
+                return None
+            return Path(path) if rename else self._parse(path, layer)
+
+        bronze, silver = root("bronze"), root("silver")
+        if not rename:
+            for entry in entries:
+                if (
+                    entry["kind"] == data.kind
+                    and entry["bronze_read_only"] == data.bronze_read_only
+                    and (bronze is None or Path(entry["bronze"]) == bronze)
+                    and (silver is None or Path(entry["silver"]) == silver)
+                ):
+                    raise Problem(f"同じ設定が「{entry['name']}」として登録済みです。", 409)
+            self._check_paths(bronze, silver, data.bronze_read_only, entries)
+            if silver is not None:
+                self._check_silver(silver)
+
+        item = data.model_copy(
+            update={
+                "bronze": self.ws.portable(bronze) if bronze is not None else None,
+                "silver": self.ws.portable(silver) if silver is not None else None,
+            }
+        )
+        return {"id": self.db.save_preset(item, key, etag)}
+
+    def delete_preset(self, key: str, etag: str):
+        self.preset(key, etag)
+        self.db.delete_preset(key, etag)
+        return {"id": key}
+
+    def _check_paths(
+        self, bronze: Path | None, silver: Path | None, read_only: bool, entries: list[dict]
+    ):
+        for root in (bronze, silver):
+            if root is None:
+                continue
+            if drive_root(root):
+                raise Problem("ディスク全体は指定できません。資料用のフォルダを選んでください。")
+            if any(_same_tree(root, private) for private in (self.ws.plugins, self.ws.state)):
+                raise Problem("管理用フォルダと同じ場所や親子関係にはできません。")
+        if bronze is not None and silver is not None and _same_tree(bronze, silver):
+            raise Problem("Bronze と Silver は同じ場所や親子関係にできません。")
+        # Use canonical path names, not network probes, for inactive registrations.
+        # Do this before any write probe so an input can never become a test output.
+        if silver is not None and overlap(silver, self.ws.bronze):
             raise Problem("現在の Bronze と重なる場所には出力できません。別の Silver を選んでください。")
+        if bronze is not None and overlap(bronze, self.ws.silver):
+            raise Problem("使用中の Silver と重なる場所は入力フォルダにできません。")
+        for entry in entries:
+            if silver is not None and entry["bronze"] and overlap(silver, Path(entry["bronze"])):
+                raise Problem(
+                    f"登録済みの入力フォルダ「{entry['name']}」と重なる場所には出力できません。"
+                )
+            if bronze is not None and entry["silver"] and overlap(bronze, Path(entry["silver"])):
+                raise Problem(
+                    f"登録済みの出力フォルダ「{entry['name']}」と重なる場所は入力にできません。"
+                )
+        if bronze is not None:
+            _readable(bronze, "Bronze")
+            if not read_only and not os.access(bronze, os.W_OK):
+                raise Problem(
+                    "Bronze に追加する権限がありません。「読み取り専用」をオンにしてください。", 403
+                )
+
+    def _check_silver(self, silver: Path, commit: Locations | None = None) -> tuple[bool, bool]:
         try:
             silver.stat()
             create = False
@@ -303,23 +381,23 @@ class Folders:
             if not os.access(silver.parent, os.W_OK | os.X_OK):
                 raise Problem("Silver の親フォルダに作成する権限がありません。", 403) from None
             create = True
-            if apply:
-                if not data.create_silver:
+            if commit is not None:
+                if not commit.create_silver:
                     raise Problem(
                         "Silver が見つかりません。新規作成する場所を再確認してください。", 409
                     ) from None
                 silver.mkdir()
-        if apply and data.create_silver and not create:
+        if commit is not None and commit.create_silver and not create:
             raise Problem("既に同名のフォルダがあります。保存先をもう一度確認してください。", 409)
         repair = False
-        if not create or apply:
+        if not create or commit is not None:
             _readable(silver, "Silver")
             pub = Publisher(silver, self.db, canonical=True)
             pub.check_owner()
             repair = (
                 not create and self.ws.silver == silver and not (pub.work / "workspace-id").is_file()
             )
-            if apply and data.repair_silver != repair:
+            if commit is not None and commit.repair_silver != repair:
                 raise Problem("Silver の管理状態が変わりました。もう一度接続先を確認してください。", 409)
             _probe(silver)
             if pub.work.is_dir():
@@ -330,8 +408,28 @@ class Folders:
                         "Silver 内の作業用フォルダ .layerflow-work に書き込めません。権限を確認してください。",
                         403,
                     ) from None
-            if apply:
+            if commit is not None:
                 pub.prepare()
+        return create, repair
+
+    def validate(self, data: Locations, *, apply: bool = False) -> Proposal:
+        if data.revision != self.ws.revision:
+            raise Problem("別の画面で保存先が変更されました。再読み込みしてからお試しください。", 409)
+        with self.db.db() as db:
+            self.db.require_current(db)
+            self.db.require_presets(db, data.preset_versions)
+        bronze = self._parse(data.bronze, "bronze")
+        silver = self._parse(data.silver, "silver")
+        draft = replace(
+            self.ws,
+            bronze=bronze,
+            silver=silver,
+            bronze_read_only=data.bronze_read_only,
+            revision=identifier(),
+        )
+        draft.validate_layout()
+        self._check_paths(bronze, silver, data.bronze_read_only, self.presets())
+        create, repair = self._check_silver(silver, data if apply else None)
         defaults = Workspace.defaults(draft.home)
         custom = (bronze, silver, draft.bronze_read_only) != (
             defaults.bronze,
