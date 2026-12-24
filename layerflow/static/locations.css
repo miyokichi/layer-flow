@@ -1,0 +1,113 @@
+/* Folder configuration and the directory picker */
+.location-head,.location-caption,.location-caption label,.location-control,.location-actions,
+.location-status,.read-lock,.review-location h3,.picker-tools,.picker-caption,.picker-row,.location-progress {
+  display:flex;align-items:center;gap:10px;min-width:0
+}
+.location-head,.location-caption,.location-actions,.picker-caption {justify-content:space-between}
+.location-head {margin-bottom:7px;flex-wrap:wrap}
+.setting .location-head h2 {margin:0}
+.location-head .link {gap:6px}
+.location-field {margin-top:22px}
+.location-field+.location-field {margin-top:25px}
+.location-caption {margin-bottom:9px;flex-wrap:wrap;gap:5px 10px}
+.location-caption label,.review-location h3 {font-size:15px;line-height:1.5;font-weight:650;gap:8px}
+.location-caption label span:last-of-type,.review-location h3 small {
+  font-size:12.5px;color:var(--muted);font-weight:500
+}
+.location-caption .tiny-stack,.review-location .tiny-stack {
+  width:27px;height:27px;border-radius:8px;display:inline-grid;place-items:center;background:#f3f5fc
+}
+.location-caption .bronze,.review-location .bronze {background:#fff1e5;color:#b66c36}
+.location-caption .silver,.review-location .silver {background:#edf1fa;color:#647fae}
+.location-caption .folder-name {display:none}
+.location-control .input-path {flex:1;padding:1px 5px 1px 13px;gap:10px}
+.location-control .input-path input {font:13px/1.45 var(--code);text-overflow:ellipsis}
+.location-control .input-path input:focus {text-overflow:clip}
+.location-control .input-path .icon-btn svg {width:16px;height:16px}
+.location-control>.btn {height:43px;gap:8px;padding:0 18px}
+.location-field .guard {width:fit-content;margin-top:10px;font-size:13px;font-weight:500;align-items:flex-start;line-height:1.6}
+.location-field .guard input {margin-top:3px}
+.guard small {margin-left:12px;color:var(--muted);font-weight:400}
+.location-field .hint {margin-top:8px}
+.location-status,.read-lock {gap:5px;flex:none;font-size:12px;color:var(--green)}
+.read-lock {margin-left:auto;color:var(--muted);font-weight:500}
+.location-actions {margin-top:22px;padding-top:18px;border-top:1px solid var(--rule);flex-wrap:wrap;gap:10px}
+.location-actions .btn.plain {padding:0;font-weight:500}
+.location-actions .actions {margin-left:auto;justify-content:flex-end}
+.location-actions .actions .btn.plain {margin-right:9px}
+.location-progress {margin:14px 0 0;color:var(--purple);font-size:13px}
+.location-progress .spin {width:15px;height:15px}
+.path-example {padding:13px 16px;background:#f6f7fb;border-radius:9px;display:grid;gap:5px;margin:10px 0}
+.review-location {padding:15px 17px;border:1px solid var(--line);border-radius:10px;margin-bottom:12px}
+.review-location h3 small {margin-left:auto;color:var(--green)}
+.review-location code {display:block;margin-top:8px;color:var(--text)}
+.review-body p {margin-top:18px}
+.picker-tools {gap:6px}
+.picker-tools .icon-btn {width:34px;height:36px}
+.picker-tools input {flex:1;font-family:var(--code)}
+.picker-tools .btn {height:38px}
+.picker-tools .places-btn {border-color:transparent;box-shadow:none;color:var(--purple);padding-inline:7px}
+.picker-caption {height:38px;margin:12px 0 5px}
+.picker-caption strong {font-size:13px;font-weight:550;color:var(--muted)}
+.picker-caption .btn {color:var(--purple);padding-right:2px}
+#picker-browser {border:1px solid var(--line);border-radius:10px;overflow-y:auto;overscroll-behavior:contain;
+  height:clamp(154px,34vh,320px);scrollbar-width:thin;scrollbar-color:#dce0eb transparent}
+#picker-browser.shortcuts {height:auto;min-height:115px;max-height:39vh}
+.picker-row {width:100%;min-height:49px;padding:9px 15px;color:var(--ink);font-size:13.5px;
+  text-align:left;overflow-wrap:anywhere;gap:13px}
+.picker-row+.picker-row {border-top:1px solid var(--rule)}
+.picker-row:hover,.picker-row:focus-visible {background:#f6f5ff;outline-offset:-3px}
+.picker-row>.ico {margin-left:auto;color:var(--quiet)}
+.picker-row .dir-icon {display:grid;place-items:center;flex:none;width:31px;height:31px;border-radius:8px;color:var(--purple);background:#f0edff}
+.picker-row small {display:block;overflow-wrap:anywhere;font:12px/1.55 var(--code);color:var(--muted);margin-top:3px}
+.picker-empty,#picker-browser .loading {display:flex;align-items:center;justify-content:center;height:100%;padding:0 12px}
+.picker-empty {flex-direction:column;gap:10px;text-align:center;color:#8a93ab}
+#picker-pager .pager {justify-content:flex-end;margin-top:8px}
+#picker-create {margin-top:18px}
+#picker-create .hint,.folder-browser>.hint {margin-top:10px;font-size:12px;color:var(--muted)}
+@media(max-width:740px) {
+ .location-caption label {min-width:0;max-width:100%;gap:6px}
+ .location-caption .folder-name:not(:empty) {display:block;white-space:nowrap;overflow:hidden;
+   text-overflow:ellipsis;max-width:12em;border-left:1px solid var(--line);padding-left:7px;color:var(--text);font-weight:500}
+ .location-caption:has(.location-status:not(:empty)) label {max-width:calc(100% - 97px)}
+ .location-head {gap:6px}
+ .location-head .link {font-size:12px}
+ .location-control {gap:8px}
+ .location-control .input-path {gap:6px;padding:0 4px 0 10px}
+ .location-control .input-path input {font-size:12px}
+ .location-control .input-path>.ico {display:none}
+ .location-control>.btn {height:41px;padding:0 12px;gap:5px}
+ .location-actions {gap:8px 12px}
+ .location-actions .actions {gap:7px}
+ .location-field .guard small {display:block;margin-left:0;margin-top:2px}
+ .location-actions .actions .btn.plain {margin-right:0}
+ .location-field,.location-field+.location-field {margin-top:19px}
+ .picker-tools {gap:3px}
+ .picker-tools .icon-btn {width:30px}
+ .picker-tools input:not([type=checkbox]) {font-size:12px;padding-inline:9px}
+ .picker-row {padding:9px 10px;gap:10px}
+}
+@media(max-width:580px) {
+ .location-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .location-actions .actions {display:contents}
+ .location-reset {grid-row:1;grid-column:1}
+ .location-actions .actions .plain {grid-row:1;grid-column:2;justify-self:end}
+ .location-actions .actions .btn:not(.plain) {grid-row:2;justify-self:stretch}
+ .location-actions .actions .btn {font-size:12.5px;padding-inline:11px}
+ .picker-tools .places-btn {font-size:0;gap:0}
+ .picker-tools .places-btn .ico {width:17px;height:17px}
+ .picker-dialog .modal-footer {gap:7px}
+ .picker-dialog .modal-footer .btn {padding-inline:10px}
+ .picker-dialog .modal-footer .btn .ico {display:none}
+}
+@media(max-width:400px) {
+ .location-caption:has(.location-status:not(:empty)) label {max-width:calc(100% - 89px)}
+ .location-head .link .ico,.location-control>.btn>.ico,.location-actions .actions .btn>.ico {display:none}
+ .location-head h2 {font-size:16px;gap:6px}
+ .location-head .link {font-size:11.5px}
+ .location-actions .actions .btn:not(.plain) {padding-inline:7px}
+ .picker-dialog .modal-footer {padding-inline:12px}
+ .picker-dialog .modal-footer .btn {font-size:12px;padding-inline:7px}
+ .picker-caption .btn {font-size:11.5px}
+}
+

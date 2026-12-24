@@ -1,0 +1,10 @@
+# GUI の「設定」→「フォルダ設定」から変更できます。
+# 初期値を指定したいときだけ data/layerflow.toml にコピーします。
+# 相対パスはこの設定ファイルがある場所を基準にします。
+# Windows の共有先ではシングルクォートを使ってください。
+# 例　bronze = '\\fileserver\営業部\提案資料'
+# 外部の Bronze は既定で読み取り専用です。必要なら下の行で明示します。
+# bronze_read_only = true
+bronze = 'bronze'
+silver = 'silver'
+timeout_seconds = 180

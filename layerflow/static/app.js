@@ -1,0 +1,184 @@
+import {$,actions,ago,api,button,cancel,clipboard,close,empty,error,link,modal,nav,notice,pages,spin,state,toast} from './ui.js'
+import {sidebar,topbar,dashboard,rulesView,scriptsView,historyView,aiView,settingsView,
+  filteredRules,filteredScripts,historyList} from './views.js'
+import {filesView,updateFiles} from './files.js'
+import './rules.js'
+import './scripts.js'
+import './runs.js'
+import './uploads.js'
+
+const views={dashboard,files:filesView,rules:rulesView,scripts:scriptsView,history:historyView,ai:aiView,settings:settingsView}
+const perPage=40
+let updating=0
+async function history(reset=true) {
+  const offset=reset?0:state.history.length
+  const runs=await api(`runs?limit=${perPage+1}&offset=${offset}`)
+  state.historyMore=runs.length>perPage
+  state.history=(reset?[]:state.history).concat(runs.slice(0,perPage))
+}
+async function config(allow=false) {
+  const content=await api('mcp?allow_run='+allow)
+  if(state.page!=='ai'||!$('#config-code'))return
+  $('#config-code').textContent=JSON.stringify(content,null,2)
+  $('#allow-tool').hidden=!allow
+  $('[data-action="ai-permission"]').setAttribute('aria-checked',String(allow))
+}
+function render() {
+  $('#sidebar').innerHTML=sidebar()
+  $('#topbar').innerHTML=topbar()
+  $('#main').innerHTML=views[state.page]()
+  if(state.page==='ai')config().catch(error)
+}
+state.reload=async(full=false)=>{
+  const token=++updating
+  const quick=state.page==='settings'&&!full
+  const d=await api('snapshot'+(quick?'?settings_only=true':''))
+  if(token!==updating)return
+  if(state.data && d.locations.revision!==state.data.locations.revision){
+    Object.assign(state.files,{term:'',folder:'',status:'',page:0})
+    state.files.selection.clear()
+    if($('#modal').open)close()
+  }
+  state.data=d
+  if(!quick)for(const path of state.files.selection)if(!d.bronze.some(x=>x.path===path))state.files.selection.delete(path)
+  if(state.page==='history')await history()
+  if(token===updating)render()
+}
+state.navigate=async()=>{
+  const key=location.hash.slice(1)
+  state.page=Object.hasOwn(pages,key)?key:'dashboard'
+  document.body.classList.remove('menu-open')
+  $('#menu').hidden=true
+  if($('#modal').open)close()
+  document.title=pages[state.page][1]+' | LayerFlow'
+  window.scrollTo({top:0,behavior:'instant'})
+  const requested=state.page
+  if(!state.data)$('#main').innerHTML=spin+(requested==='settings'?'':`<div class="loading-settings">${link('フォルダ設定を開く','go','data-page="settings"','folder-cog')}</div>`)
+  try {
+    await state.reload()
+  } catch(e) {
+    if(state.page!==requested)return
+    $('#main').innerHTML=empty('wifi-off','読み込めませんでした',e.message,button('再試行','refresh-cw','reload')+
+      (requested==='settings'?'':button('フォルダ設定','folder-cog','go','','data-page="settings"')))
+  }
+}
+actions.go=el=>nav(el.dataset.page)
+actions.close=close
+actions.reload=async el=>{
+  el.querySelector('svg')?.classList.add('rotating')
+  await state.reload()
+  toast('最新の状態に更新しました')
+}
+actions.sidebar=()=>{
+  if(matchMedia('(max-width: 960px)').matches)document.body.classList.toggle('menu-open')
+  else {
+    document.body.classList.toggle('collapsed')
+    try{localStorage.setItem('sidebar',document.body.classList.contains('collapsed')?'closed':'open')}catch{}
+  }
+}
+actions.watch=async()=>{
+  const next={...state.data.settings,watch:!state.data.settings.watch}
+  await api('settings','PUT',next)
+  await state.reload()
+  toast(next.watch?'フォルダ監視を開始しました':'フォルダ監視を停止しました')
+}
+actions.interval=async()=>{
+  const input=$('#interval')
+  if(!input.reportValidity()||!input.value)throw new Error('3〜3600 秒で指定してください。')
+  await api('settings','PUT',{...state.data.settings,interval:Number(input.value)})
+  await state.reload()
+  toast('スキャン間隔を保存しました')
+}
+actions['history-more']=async()=>{
+  await history(false)
+  $('#history-list').innerHTML=historyList()
+}
+actions['ai-permission']=el=>config(el.getAttribute('aria-checked')!=='true')
+actions['copy-path']=el=>clipboard(el.dataset.path)
+actions['copy-code']=el=>clipboard(el.closest('.code-box,.preview-text').querySelector('pre').textContent)
+actions.help=()=>{
+  modal('LayerFlow の使い方',`<div class="guide">
+    ${state.data.demo?notice('ここは架空の社内資料を使ったデモ環境です。'+(state.data.cloud?'機密資料はクラウドに追加せず、ローカル版でご利用ください。':''),'warn'):''}
+    <h3>1. Bronze の場所を選ぶ</h3><p>「設定」→「フォルダ設定」で既存の共有フォルダと変換結果の保存先を指定できます。原本を直接置いたら右上の更新ボタンを押します。</p>
+    ${link('フォルダ設定を開く','go','data-page="settings"')}
+    <h3>2. 変換ルールを決める</h3><p>フォルダ、拡張子、ファイル名を指定します。「一括実行」は有効なルールだけを実行します。ファイル一覧で個別に選択することもできます。</p>
+    <h3>3. Silver で結果を確認</h3><p>原本はそのまま残ります。変換済みのファイルは「ファイル一覧」の Silver でプレビュー、ダウンロードできます。上部の検索欄では本文も探せます。</p>
+    <h3>標準の変換形式</h3><ul><li>PowerPoint → Markdown（旧形式 .ppt は LibreOffice が必要）</li>
+       <li>Excel → シートごとの CSV</li><li>Word（.docx）→ Markdown</li>
+       <li>PDF → テキスト（画像の OCR は含みません）</li><li>テキスト・CSV → UTF-8</li></ul>
+    <h3>自動変換と拡張</h3><p>「フォルダ監視」を有効にすると起動中に新規・更新ファイルを変換します。独自の関数は「スクリプト」から登録できます。</p>
+    <div class="actions">${link('スクリプトを開く','go','data-page="scripts"')}${link('AI 連携を設定','go','data-page="ai"')}</div>
+    </div>`,cancel('閉じる'),'wide')
+}
+
+document.addEventListener('click',async e=>{
+  if(e.target.closest('.skip')) {e.preventDefault();$('#main').focus();return}
+  const el=e.target.closest('[data-action]')
+  const menu=$('#menu')
+  if(!menu.hidden && (!el||el.dataset.action!=='rule-menu'))menu.hidden=true
+  if(e.target.matches('input,select,textarea')||e.target.closest('.check-col'))return
+  if(e.target.closest('#sidebar a')) document.body.classList.remove('menu-open')
+  if(!el||el.disabled||el.dataset.busy)return
+  const fn=actions[el.dataset.action]
+  if(!fn)return
+  const feedback=$('#modal .feedback')
+  if(feedback) feedback.innerHTML=''
+  el.dataset.busy='1'
+  try {await fn(el,e)}
+  catch(e){error(e)}
+  finally {delete el.dataset.busy}
+})
+document.addEventListener('input',e=>{
+  const {id,value}=e.target
+  if(id==='file-query'){state.files.term=value;state.files.page=0;updateFiles()}
+  if(id==='rule-query'){state.ruleQuery=value;$('#rules-list').innerHTML=filteredRules()}
+  if(id==='script-query'){state.scriptQuery=value;$('#scripts-list').innerHTML=filteredScripts()}
+})
+document.addEventListener('change',e=>{
+  const {id,value}=e.target
+  const key={'folder-select':'folder','file-filter':'status','order-select':'order'}[id]
+  if(key){state.files[key]=value;state.files.page=0;updateFiles()}
+  if(id==='rule-filter'){state.ruleFilter=value;$('#rules-list').innerHTML=filteredRules()}
+  if(id==='script-filter'){state.scriptFilter=value;$('#scripts-list').innerHTML=filteredScripts()}
+  if(id==='history-filter'){state.historyFilter=value;$('#history-list').innerHTML=historyList()}
+})
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    $('#menu').hidden=true
+    document.body.classList.remove('menu-open')
+  }
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&state.data&&!$('#modal').open) {
+    e.preventDefault()
+    actions.search()
+  }
+})
+$('#modal').addEventListener('click',e=>{
+  if(e.target!==$('#modal'))return
+  const b=e.target.getBoundingClientRect()
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)close()
+})
+window.addEventListener('scroll',()=>{$('#menu').hidden=true},{passive:true})
+window.addEventListener('resize',()=>{$('#menu').hidden=true})
+window.addEventListener('hashchange',state.navigate)
+try {if(localStorage.getItem('sidebar')==='closed')document.body.classList.add('collapsed')}catch{}
+state.navigate()
+
+let every=0, checking=false
+setInterval(async()=>{
+  if (checking||!state.data||document.hidden||$('#modal').open||!$('#menu').hidden||
+      document.activeElement?.matches('input,select,textarea'))return
+  const active=state.data.history[0]?.status==='running'
+  if(!active && ++every%5!==0)return
+  checking=true
+  try {
+    const latest=(await api('runs?limit=1'))[0]
+    const last=state.data.history[0]
+    if(latest?.id!==last?.id||latest?.status!==last?.status||active)await state.reload()
+  } catch {} finally {checking=false}
+},1200)
+
+
+// Refresh relative times without replacing controls the user may be interacting with.
+setInterval(()=>{
+  if(!document.hidden)document.querySelectorAll('time[datetime]').forEach(el=>{el.textContent=ago(el.dateTime)})
+},30000)

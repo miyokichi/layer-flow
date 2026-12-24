@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 305 174" fill="none">
+<defs>
+<pattern id="grid" width="58" height="30" patternUnits="userSpaceOnUse" x="10" y="-1">
+ <path d="M0 0L58 30M58 0L0 30" stroke="#798bbc" opacity=".25" stroke-width=".65"/>
+</pattern>
+<linearGradient id="fade" ><stop offset="0%" stop-color="#fff" stop-opacity="0"/><stop offset="27%" stop-color="#fff" stop-opacity="0.48"/><stop offset="84%" stop-color="#fff" stop-opacity="1"/><stop offset="100%" stop-color="#fff" stop-opacity="0.86"/></linearGradient>
+<linearGradient id="sides" ><stop offset="0%" stop-color="#56648b" stop-opacity="0.8"/><stop offset="2%" stop-color="#798bbc" stop-opacity="0.69"/><stop offset="4%" stop-color="#eaf0ff" stop-opacity="0.9"/><stop offset="10%" stop-color="#bfcfeb" stop-opacity="0.67"/><stop offset="39%" stop-color="#798bbc" stop-opacity="0.86"/><stop offset="44%" stop-color="#bfcfeb" stop-opacity="0.8"/><stop offset="48%" stop-color="#eaf0ff" stop-opacity="0.94"/><stop offset="50%" stop-color="#fff" stop-opacity="0.96"/><stop offset="52%" stop-color="#eaf0ff" stop-opacity="0.95"/><stop offset="54%" stop-color="#bfcfeb" stop-opacity="0.73"/><stop offset="60%" stop-color="#798bbc" stop-opacity="0.85"/><stop offset="84%" stop-color="#56648b" stop-opacity="0.9"/><stop offset="95%" stop-color="#bfcfeb" stop-opacity="1"/><stop offset="98%" stop-color="#eaf0ff" stop-opacity="0.8"/><stop offset="100%" stop-color="#56648b" stop-opacity="0.82"/></linearGradient>
+<linearGradient id="top" x1=".18" y1=".24" x2=".91" y2=".76"><stop offset="0%" stop-color="#fff" stop-opacity="1"/><stop offset="15%" stop-color="#eaf0ff" stop-opacity="0.97"/><stop offset="46%" stop-color="#bfcfeb" stop-opacity="0.88"/><stop offset="69%" stop-color="#eaf0ff" stop-opacity="0.92"/><stop offset="100%" stop-color="#bfcfeb" stop-opacity="1"/></linearGradient>
+<linearGradient id="glow" x1=".05" y1=".23" x2=".92" y2=".78"><stop offset="0%" stop-color="#fff" stop-opacity="0.12"/><stop offset="38%" stop-color="#fff" stop-opacity="0.1"/><stop offset="40%" stop-color="#fff" stop-opacity="0.25"/><stop offset="58%" stop-color="#fff" stop-opacity="0.6"/><stop offset="61%" stop-color="#fff" stop-opacity="0.64"/><stop offset="62%" stop-color="#fff" stop-opacity="0.12"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="rim" ><stop offset="0%" stop-color="#bfcfeb" stop-opacity="0.98"/><stop offset="22%" stop-color="white" stop-opacity="1"/><stop offset="49%" stop-color="#eaf0ff" stop-opacity="0.8"/><stop offset="69%" stop-color="white" stop-opacity="1"/><stop offset="91%" stop-color="white" stop-opacity="1"/><stop offset="100%" stop-color="#bfcfeb" stop-opacity="1"/></linearGradient>
+<mask id="area"><rect width="305" height="174" fill="url(#fade)"/></mask>
+<filter id="shadow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+<filter id="blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4"/></filter>
+<path id="tile" d="M -68,0 Q -68,-3 -62,-6 L -11,-33 Q 0,-39 11,-33 L 62,-6 Q 74,0 62,6 L 11,33 Q 0,39 -11,33 L -62,6 Q -68,3 -68,0 Z"/>
+<path id="edge" d="M -68,0 Q -68,3 -62,6 L -11,33 Q 0,39 11,33 L 62,6 Q 68,3 68,0 L 68,8 Q 68,11 62,14 L 11,41 Q 0,47 -11,41 L -62,14 Q -68,11 -68,8 Z"/>
+</defs>
+<g mask="url(#area)">
+ <rect width="305" height="174" fill="url(#grid)"/>
+ <g stroke="#798bbc" stroke-width="1" opacity=".5">
+  <path d="M-6 81.5 67.7 43.5 103 61.7" /><path d="M43 164 103 133 138 151" />
+  <path d="M271 20 243 34.5 314 71.5"/><path d="M227 121.3 271 144 307 125.5"/>
+ </g>
+ <g stroke="#798bbc" stroke-width=".9" fill="white">
+  <circle cx="67.7" cy="43.5" r="2.7"/><circle cx="103" cy="133" r="2.7"/>
+  <circle cx="243" cy="34.5" r="2.7"/><circle cx="271" cy="144" r="2.8"/>
+ </g>
+ <path d="M55 95h7m-3.5-3.5v7M282 96h7m-3.5-3.5v7m-151-83h7m-3.5-3.5v7" stroke="#798bbc" opacity=".6" stroke-width="1.25"/>
+</g>
+<g transform="translate(182 57)">
+ <use href="#tile" transform="translate(5 67) scale(1.05 1)" fill="#798bbc" opacity=".35" filter="url(#shadow)"/>
+ <use href="#tile" transform="translate(1 60)" fill="#56648b" opacity=".16" filter="url(#blur)"/>
+<g transform="translate(0 49)">
+ <use href="#edge" fill="url(#sides)" stroke="#798bbc" stroke-opacity=".54" stroke-width=".9"/>
+ <path d="M-66 9 L-10 38.6 Q0 44 10 38.6 L66 9" stroke="white" stroke-width=".7" opacity=".68"/>
+ <use href="#tile" fill="url(#top)" stroke="url(#rim)" stroke-width="1.6"/>
+ <use href="#tile" fill="url(#glow)"/>
+ <use href="#tile" transform="scale(.94 .92)" stroke="#fff" stroke-opacity=".69" stroke-width=".86"/>
+<use href="#tile" transform="translate(0 -7) scale(.91 .9)" fill="#798bbc" opacity=".48" filter="url(#blur)"/></g>
+<g transform="translate(0 24.5)">
+ <use href="#edge" fill="url(#sides)" stroke="#798bbc" stroke-opacity=".54" stroke-width=".9"/>
+ <path d="M-66 9 L-10 38.6 Q0 44 10 38.6 L66 9" stroke="white" stroke-width=".7" opacity=".68"/>
+ <use href="#tile" fill="url(#top)" stroke="url(#rim)" stroke-width="1.6"/>
+ <use href="#tile" fill="url(#glow)"/>
+ <use href="#tile" transform="scale(.94 .92)" stroke="#fff" stroke-opacity=".69" stroke-width=".86"/>
+<use href="#tile" transform="translate(0 -7) scale(.91 .9)" fill="#798bbc" opacity=".48" filter="url(#blur)"/></g>
+<g transform="translate(0 0)">
+ <use href="#edge" fill="url(#sides)" stroke="#798bbc" stroke-opacity=".54" stroke-width=".9"/>
+ <path d="M-66 9 L-10 38.6 Q0 44 10 38.6 L66 9" stroke="white" stroke-width=".7" opacity=".68"/>
+ <use href="#tile" fill="url(#top)" stroke="url(#rim)" stroke-width="1.6"/>
+ <use href="#tile" fill="url(#glow)"/>
+ <use href="#tile" transform="scale(.94 .92)" stroke="#fff" stroke-opacity=".69" stroke-width=".86"/>
+</g>
+</g></svg>
