@@ -11,7 +11,9 @@ export const pages = {
   dashboard:['layout-dashboard','ダッシュボード'],
   files:['folder-closed','ファイル一覧'],
   rules:['workflow','変換ルール'],
-  scripts:['square-terminal','スクリプト'],
+  scripts:['boxes','ツール'],
+  jobs:['briefcase-business','ジョブ'],
+  schedules:['calendar-clock','スケジュール'],
   history:['history','実行履歴'],
   ai:['bot','AI 連携'],
   settings:['settings','設定'],
@@ -77,7 +79,7 @@ export function ago(value) {
   if (elapsed < 7 * 86400) return Math.floor(elapsed / 86400) + ' 日前'
   return stamp(value)
 }
-export const origins = {gui:'手動',watch:'自動',mcp:'MCP',cli:'CLI',demo:'サンプル'}
+export const origins = {gui:'手動',watch:'自動',schedule:'定期実行',mcp:'MCP',cli:'CLI',demo:'サンプル'}
 export const statuses = {
   success:['成功','green','circle-check'],failed:['失敗','red','circle-x'],running:['実行中','purple','loader-circle'],
   partial:['一部失敗','amber','circle-alert'],skipped:['変更なし','gray','circle-minus'],cancelled:['中止','gray','square'],

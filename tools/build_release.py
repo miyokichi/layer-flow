@@ -28,10 +28,12 @@ SOURCES = (
     "layerflow/samples/demo.zip",
     "docs/*.md",
     "docs/dashboard.png",
+    "docs/tools.png",
     "docs/settings.png",
     "examples/layerflow.toml",
     "examples/meeting_notes.py",
     "examples/notes.txt",
+    "examples/sales_summary.py",
     "tools/build_release.py",
     "tests/*.py",
 )

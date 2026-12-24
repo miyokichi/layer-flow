@@ -102,8 +102,9 @@ actions['rule-menu']=el=>{
   const rule=ruleById(el.dataset.id), data=`data-id="${rule.id}"`
   menu(el,[
     ['ルールを編集','pencil','edit-rule',data],
+    rule.enabled&&rule.usable&&['ジョブを作成','briefcase-business','new-job',`data-tool="layerflow.convert" data-rule="${attr(rule.id)}"`],
     ['複製','copy-plus','copy-rule',data],
-    scriptById(rule.script_id)&&['スクリプト詳細','square-terminal','script-detail',`data-id="${attr(rule.script_id)}"`],
+    scriptById(rule.script_id)&&['ツール詳細','square-terminal','script-detail',`data-id="${attr(rule.script_id)}"`],
     rule.last && ['前回の実行結果','history','show-run',`data-id="${attr(rule.last.run_id)}"`],
     ['削除','trash-2','delete-rule',data,'destructive'],
   ])

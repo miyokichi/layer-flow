@@ -5,10 +5,12 @@ from __future__ import annotations
 import zipfile
 from pathlib import Path
 
+from .automation import JobSpec, ScheduleSpec
 from .engine import Engine
 from .locations import DEMO_FOLDERS, DEMO_SHARE
 from .models import Rule, Selection, default_rules
 from .paths import Problem
+from .platform import Platform
 
 SAMPLES = Path(__file__).with_name("samples") / "demo.zip"
 
@@ -56,6 +58,7 @@ def load_demo(engine: Engine) -> None:
     ws, db = engine.ws, engine.db
     marker = ws.state / "demo"
     if marker.exists():
+        sample_jobs(engine)
         return
     if (
         any(ws.bronze.iterdir())
@@ -85,6 +88,36 @@ def load_demo(engine: Engine) -> None:
         for name in archive.namelist():
             if name not in initial:
                 add(name)
+    marker.write_text("synthetic", encoding="utf-8")
+    sample_jobs(engine)
+
+
+def sample_jobs(engine: Engine):
+    """Offer examples once in a synthetic demo, without starting any automations."""
+    marker = engine.ws.state / "sample-jobs"
+    if marker.exists() or engine.db.rules() != DEMO_RULES or engine.ws.customized:
+        return
+    platform = Platform(engine, "demo")
+    if platform.jobs() or platform.schedules():
+        return
+    job = platform.save_job(
+        JobSpec(name="月次売上の更新", tool_id="layerflow.convert", arguments={"rule_id": "sheets"})
+    )
+    platform.save_schedule(
+        ScheduleSpec(job_id=job["id"], frequency="monthly", day=1, time="09:00", enabled=False)
+    )
+    platform.save_job(
+        JobSpec(
+            name="出張精算の関連資料を抽出", tool_id="layerflow.search", arguments={"query": "出張精算"}
+        )
+    )
+    platform.save_job(
+        JobSpec(
+            name="部門別予算の合計",
+            tool_id="csv_summary",
+            arguments={"csv_text": "部門,予算\n営業,180000\n人事,60000\n開発,120000", "column": "予算"},
+        )
+    )
     marker.write_text("synthetic", encoding="utf-8")
 
 

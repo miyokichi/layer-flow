@@ -1,4 +1,4 @@
-"""Short-lived conversion process. A subprocess is for fault isolation, not a sandbox."""
+"""Short-lived execution of an approved tool or converter, without sandboxing."""
 
 from __future__ import annotations
 
@@ -13,17 +13,16 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from layerflow.paths import Problem
-from layerflow.registry import builtin_scripts
+from layerflow.registry import Script, Tool, plugin_code
+from layerflow.tool_schema import MAX_RESULT, json_bytes
 
 
-def convert(payload: dict):
-    source = Path(payload["source"])
-    output = Path(payload["output"])
+def _load(payload: dict):
     plugin = payload["plugin"]
     key = payload["id"]
     if plugin:
         path = Path(plugin)
-        code = path.read_bytes()
+        code = plugin_code(path)
         if hashlib.sha256(code).hexdigest() != payload["checksum"]:
             raise Problem("登録後にスクリプトが変更されています。再登録してください。")
         name = "_layerflow_plugin"
@@ -31,17 +30,44 @@ def convert(payload: dict):
         mod.__file__ = str(path)
         sys.modules[name] = mod
         sys.path.append(str(path.parent))
-        exec(compile(code, str(path), "exec"), mod.__dict__)  # noqa: S102 - only approved, hash-verified local Python
+        # Match the UTF-8 decoding used for discovery, including source encoding comments.
+        program = compile(code.decode("utf-8-sig"), str(path), "exec")
+        exec(program, mod.__dict__)  # noqa: S102 - approved, hash-verified local Python
+        function = getattr(mod, payload["function"], None)
     else:
-        from layerflow import converters as mod
-
-        if key not in builtin_scripts():
+        if payload.get("kind") == "function":
+            from layerflow.builtin_tools import TOOLS as functions
+        else:
+            from layerflow.converters import BUILTINS as functions
+        function = next(
+            (f for f in functions if f.__layerflow__.id == key and f.__name__ == payload["function"]),
+            None,
+        )
+        if not function:
             raise Problem("組み込みスクリプトが見つかりません。")
-    function = getattr(mod, payload["function"], None)
     info = getattr(function, "__layerflow__", None)
-    if not info or info.id != key or source.suffix.lower() not in info.extensions:
+    if not isinstance(info, (Script, Tool)) or info.id != key or info.function != payload["function"]:
+        raise Problem("関数の登録内容が一致しません。")
+    return function, info
+
+
+def convert(payload: dict):
+    source = Path(payload["source"])
+    output = Path(payload["output"])
+    function, info = _load(payload)
+    if not isinstance(info, Script) or source.suffix.lower() not in info.extensions:
         raise Problem("関数の登録内容または対象拡張子が一致しません。")
     function(source, output)
+
+
+def invoke(payload: dict, result: Path):
+    function, info = _load(payload)
+    if not isinstance(info, Tool):
+        raise Problem("ツールの登録内容が一致しません。")
+    value = function(**info.validate(payload["arguments"]))
+    data = json_bytes(value, MAX_RESULT, "実行結果")
+    with result.open("xb") as stream:
+        stream.write(data)
 
 
 def main() -> int:
@@ -56,12 +82,18 @@ def main() -> int:
             current, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
             maximum = MAX_OUTPUT if current == resource.RLIM_INFINITY else min(current, MAX_OUTPUT)
             resource.setrlimit(resource.RLIMIT_FSIZE, (maximum, hard))
-        convert(json.loads(request.read_text("utf-8")))
+        payload = json.loads(request.read_text("utf-8"))
+        if payload.get("kind") == "function":
+            invoke(payload, request.with_name("result.json"))
+        else:
+            convert(payload)
         return 0
-    except Exception as exc:  # noqa: BLE001 - send all conversion failures to the caller
+    except Exception as exc:  # noqa: BLE001 - send all worker failures to the caller
         message = str(exc) if isinstance(exc, Problem) else f"{type(exc).__name__} — {exc}"
         error.write_text(
-            message.replace(str(request.parent), "<作業用フォルダ>")[:1200], encoding="utf-8"
+            message.replace(str(request.parent), "<作業用フォルダ>")[:1200],
+            encoding="utf-8",
+            errors="replace",
         )
         return 1
 

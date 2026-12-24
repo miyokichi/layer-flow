@@ -1,4 +1,4 @@
-"""Small transactional store. No original document content is kept in SQLite."""
+"""Small transactional store. Function arguments and results are retained locally."""
 
 from __future__ import annotations
 
@@ -7,9 +7,10 @@ import sqlite3
 import uuid
 from contextlib import contextmanager
 
+from . import automation
 from .models import Rule, Settings, default_rules
 from .paths import Problem, Workspace, location_record, now
-from .registry import discover
+from .registry import Script, discover
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -22,6 +23,11 @@ CREATE TABLE IF NOT EXISTS runs(
     started TEXT NOT NULL, finished TEXT, status TEXT NOT NULL, total INTEGER NOT NULL,
     success INTEGER DEFAULT 0, failed INTEGER DEFAULT 0, skipped INTEGER DEFAULT 0,
     stop INTEGER NOT NULL DEFAULT 0, request TEXT NOT NULL, message TEXT DEFAULT '', scope TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invocations(
+    run_id TEXT PRIMARY KEY REFERENCES runs(id), tool_id TEXT NOT NULL, kind TEXT NOT NULL,
+    revision TEXT NOT NULL, job_id TEXT, schedule_id TEXT, arguments TEXT NOT NULL,
+    result TEXT, allow_ai INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS items(
     id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id), rule_id TEXT, rule_name TEXT,
@@ -57,6 +63,7 @@ class Store:
         with self.db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            automation.install(db)
             db.execute("BEGIN IMMEDIATE")
             # Upgrade 1.0 atomically, preserving the previous results and history
             # under the pair of roots that produced them.
@@ -127,6 +134,7 @@ class Store:
                     db.execute("SELECT value FROM settings WHERE key='config'").fetchone()[0]
                 )
                 paused = config.watch
+                automation.pause_for_switch(db, self.scope)
                 config.watch = False
                 db.execute("UPDATE settings SET value=? WHERE key='config'", (config.model_dump_json(),))
             db.execute("INSERT OR REPLACE INTO settings VALUES('locations',?)", (encode(record),))
@@ -142,6 +150,10 @@ class Store:
         with self.db() as db:
             approved = dict(db.execute("SELECT id,checksum FROM approvals"))
         return discover(self.plugins, approved)
+
+    def converters(self):
+        scripts, errors = self.scripts()
+        return {k: v for k, v in scripts.items() if isinstance(v, Script)}, errors
 
     def approve(self, key: str, checksum: str, registered: bool):
         scripts, _ = self.scripts()
@@ -232,7 +244,9 @@ class Store:
                 {**bundle, "files": encode(bundle["files"]), "scope": job["scope"]},
             )
 
-    def start(self, label: str, origin: str, total: int, selection) -> str:
+    def start(
+        self, label: str, origin: str, total: int, selection=None, binding: dict | None = None
+    ) -> str:
         key = identifier()
         with self.db() as db:
             db.execute(
@@ -244,10 +258,28 @@ class Store:
                     origin,
                     now(),
                     total,
-                    selection.model_dump_json(exclude_none=True, exclude={"plan_token"}),
+                    selection.model_dump_json(exclude_none=True, exclude={"plan_token"})
+                    if selection
+                    else "{}",
                     self.scope,
                 ),
             )
+            if binding:
+                db.execute(
+                    """INSERT INTO invocations
+                    (run_id,tool_id,kind,revision,job_id,schedule_id,arguments,allow_ai)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                    (
+                        key,
+                        binding["tool_id"],
+                        binding["kind"],
+                        binding["revision"],
+                        binding.get("job_id"),
+                        binding.get("schedule_id"),
+                        encode(binding["arguments"]),
+                        binding["allow_ai"],
+                    ),
+                )
         return key
 
     def start_item(self, run_id, task) -> int:
@@ -280,8 +312,17 @@ class Store:
         with self.db() as db:
             return bool(db.execute("SELECT stop FROM runs WHERE id=?", (key,)).fetchone()[0])
 
-    def finish(self, key: str, message: str = ""):
+    def finish(self, key: str, message: str = "", *, single=False, result=None):
         with self.db() as db:
+            if single:
+                db.execute(
+                    "UPDATE runs SET success=?, failed=? WHERE id=? AND stop=0",
+                    (not message, bool(message), key),
+                )
+                db.execute(
+                    "UPDATE invocations SET result=? WHERE run_id=? AND EXISTS (SELECT 1 FROM runs WHERE id=? AND stop=0)",
+                    (encode(result), key, key),
+                )
             db.execute(
                 """UPDATE runs SET status=CASE
                           WHEN stop=1 THEN 'cancelled'
@@ -331,14 +372,17 @@ class Store:
             )
             return {r["key"]: dict(r) for r in rows}
 
-    def history(self, limit: int = 50, offset: int = 0) -> list[dict]:
+    def history(self, limit: int = 50, offset: int = 0, *, visibility: str = "all") -> list[dict]:
         with self.db() as db:
             return [
                 dict(r)
                 for r in db.execute(
                     """SELECT id,label,origin,started,finished,status,total,
-                    success,failed,skipped,stop,message FROM runs WHERE scope=? ORDER BY rowid DESC LIMIT ? OFFSET ?""",
-                    (self.scope, limit, offset),
+                    success,failed,skipped,stop,message,tool_id,kind,job_id,schedule_id FROM runs
+                    LEFT JOIN invocations ON run_id=runs.id
+                    WHERE scope=? AND (?='all' OR run_id IS NULL OR (?='ai' AND allow_ai=1))
+                    ORDER BY runs.rowid DESC LIMIT ? OFFSET ?""",
+                    (self.scope, visibility, visibility, limit, offset),
                 )
             ]
 
@@ -347,6 +391,14 @@ class Store:
             row = db.execute("SELECT * FROM runs WHERE id=? AND scope=?", (key, self.scope)).fetchone()
             if row is None:
                 raise Problem("実行履歴が見つかりません。", 404)
+            binding = db.execute("SELECT * FROM invocations WHERE run_id=?", (key,)).fetchone()
+            details = {}
+            if binding:
+                details = dict(binding)
+                details.pop("run_id")
+                details["arguments"] = json.loads(binding["arguments"])
+                details["result"] = json.loads(binding["result"] or "null")
+                details["allow_ai"] = bool(binding["allow_ai"])
             items = [
                 {**r, "files": json.loads(r["files"])}
                 for r in db.execute(
@@ -357,6 +409,7 @@ class Store:
             ]
             return {
                 **row,
+                **details,
                 "request": json.loads(row["request"]),
                 "items": items,
                 "item_count": db.execute(

@@ -14,9 +14,10 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .catalog import Catalog
-from .engine import Engine
+from .engine import Engine, Session
 from .models import Selection
 from .paths import Problem, Workspace
+from .platform import Platform, Scheduler
 
 
 def parser() -> argparse.ArgumentParser:
@@ -36,6 +37,19 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("rules", help="登録済みの変換ルールを一覧表示")
     scripts = sub.add_parser("scripts", help="スクリプトを確認・登録")
     scripts.add_argument("--register", metavar="ID", help="確認済みのローカル関数を登録")
+    sub.add_parser("tools", help="ツールの一覧と引数の定義を表示")
+    tool = sub.add_parser("tool", help="ツールを実行")
+    tool.add_argument("tool_id")
+    tool.add_argument("--args", default="{}", help="JSON オブジェクト")
+    tool.add_argument("--dry-run", action="store_true")
+    sub.add_parser("jobs", help="保存済みジョブを表示")
+    task = sub.add_parser("run-job", help="保存済みジョブを実行")
+    task.add_argument("job_id")
+    sub.add_parser("schedules", help="定期実行の一覧を表示")
+    scheduling = sub.add_parser("scheduler", help="定期実行を開始")
+    scheduling.add_argument(
+        "--once", action="store_true", help="期限を迎えたジョブを一度チェックして終了"
+    )
     sub.add_parser("history", help="直近の実行履歴")
     run = sub.add_parser("run", help="有効なルールで変換。省略時は一括実行")
     choice = run.add_mutually_exclusive_group()
@@ -48,6 +62,12 @@ def parser() -> argparse.ArgumentParser:
     search.add_argument("query")
     mcp = sub.add_parser("mcp", help="MCP サーバーを標準入出力で起動")
     mcp.add_argument("--allow-run", action="store_true", help="有効なルールの実行も許可")
+    mcp.add_argument(
+        "--allow-tools", action="store_true", help="AI が利用できるツール・ジョブ・スケジュールを公開"
+    )
+    mcp.add_argument(
+        "--allow-schedule", action="store_true", help="ツールの実行とジョブ・スケジュールの管理も許可"
+    )
     return cli
 
 
@@ -66,9 +86,24 @@ def main() -> int:
             raise Problem("クラウドプレビューには専用のデモ環境を使用してください。")
         home = args.home or ("demo-data" if args.command == "demo" else "data")
         engine = Engine(
-            Workspace.open(Path(home)), allow_offline=args.command in ("serve", "demo", "mcp")
+            Workspace.open(Path(home)),
+            allow_offline=args.command
+            in (
+                "serve",
+                "demo",
+                "mcp",
+                "scheduler",
+                "jobs",
+                "schedules",
+                "tools",
+                "tool",
+                "run-job",
+                "scripts",
+                "history",
+            ),
         )
         db = engine.db
+        platform = Platform(engine, "cli")
         match args.command:
             case "init":
                 show({name: str(getattr(engine.ws, name)) for name in ("bronze", "silver", "plugins")})
@@ -113,6 +148,34 @@ def main() -> int:
                     db.approve(args.register, scripts[args.register].checksum, True)
                     scripts, warnings = db.scripts()
                 show({"scripts": [s.public() for s in scripts.values()], "warnings": warnings})
+            case "tools":
+                show(platform.tools())
+            case "jobs":
+                show(platform.jobs())
+            case "schedules":
+                show(platform.schedules())
+            case "scheduler":
+                scheduler = Scheduler(Session(engine))
+                if args.once:
+                    show({"runs": scheduler.tick(background=False)})
+                else:
+                    try:
+                        scheduler.loop()
+                    except KeyboardInterrupt:
+                        scheduler.close()
+            case "tool" | "run-job":
+                if args.command == "tool":
+                    inputs = json.loads(args.args)
+                    if args.dry_run:
+                        show(platform.preview(args.tool_id, inputs))
+                        return 0
+                    key = platform.run(args.tool_id, inputs, background=False)
+                else:
+                    key = platform.run_job(args.job_id, background=False)
+                result = db.run(key)
+                show(result)
+                if result["status"] not in ("success", "skipped"):
+                    return 1
             case "rules":
                 show({key: rule.model_dump() for key, rule in db.rules().items()})
             case "history":
@@ -134,8 +197,13 @@ def main() -> int:
             case "mcp":
                 from .ai import server
 
-                server(engine, allow_run=args.allow_run).run(transport="stdio")
-    except (Problem, OSError, ValidationError, tomllib.TOMLDecodeError) as exc:
+                server(
+                    engine,
+                    allow_run=args.allow_run,
+                    allow_tools=args.allow_tools,
+                    allow_schedule=args.allow_schedule,
+                ).run(transport="stdio")
+    except (Problem, OSError, json.JSONDecodeError, ValidationError, tomllib.TOMLDecodeError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     return 0

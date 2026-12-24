@@ -1,0 +1,43 @@
+# LayerFlow の構成
+
+「月次売上を変換する」例では、処理そのものが **ツール** `layerflow.convert`、どのルールを使うかまで決めたものが **ジョブ** です。**スケジュール** はそのジョブをいつ起動するかだけを管理します。開始するたびに **実行履歴** が 1 件作られます。単発実行ではジョブもスケジュールも不要です。
+
+```mermaid
+flowchart TD
+    gui["日本語 GUI / ローカル HTTP API"] --> platform["Platform"]
+    ai["AI エージェント / MCP"] --> platform
+    cli["CLI"] --> platform
+    scheduler["スケジューラー"] --> platform
+    platform <--> registry["ツール定義・引数・利用権限"]
+    platform <--> jobs["SQLite / ジョブ・スケジュール"]
+    scheduler --> jobs
+    platform --> runner["Runner / 実行管理"]
+    runner --> fn["Python 関数 / @tool"]
+    runner --> documents["LayerFlow / 変換・検索・棚卸し"]
+    documents --> file["ファイル変換 / @converter"]
+    documents <--> storage["Bronze と Silver"]
+    runner --> log["SQLite / 実行履歴と結果"]
+```
+
+## 拡張する場所
+
+| 目的 | 担当 |
+| --- | --- |
+| 社内用の計算や集計を追加する | `plugins/*.py` の [`@tool`](tools.md)。引数の型からフォームと JSON Schema を生成 |
+| 変換処理を追加する | [`@converter`](plugins.md)。原本のコピーと一時出力フォルダを受け取る |
+| LayerFlow 自身の機能を使う | `adapters.py` が `layerflow.convert`、`layerflow.search`、`layerflow.inventory` と各変換関数を共通のツール定義に変換 |
+| 呼び出し元を追加する | `web.py`、`ai.py`、`cli.py` と同じように `Platform` をリクエスト単位で生成する |
+| 実行日時の扱いを変更する | `automation.py` が予定の保存・時刻計算・実行の重複防止を担当。`platform.py` の `Scheduler` が予定を確認 |
+| 起動方法や実行結果の扱いを変更する | `execution.py` が共通のロック・起動・キャンセル・完了を管理。`store.py` が履歴を永続化 |
+
+## 実行までの流れ
+
+1. `registry.py` が登録ファイルを構文解析し、承認済みのハッシュと照合します。`tool_schema.py` が引数の型とサイズを検証します。
+2. `Platform.preview` は引数を検証し、変換の場合は対象ファイルと出力先も確認します。確認時の `revision` と `plan_token` を実行時に渡すと変更を検出できます。
+3. ジョブにはツール ID、引数、版を保存します。ルールによる変換ではルールの設定と変換関数の版も組み込みます。予定を作る時点ではファイルの一覧を固定しません。
+4. 実行時に `Runner.dispatch` がワークスペースのロックを取り、現在の許可と定義を確認したうえで処理を開始します。Python 関数は別プロセスで実行します。組み込みの検索と棚卸しはアプリ内で動作します。
+5. 実行履歴には実行経路、ツール ID、引数、結果、該当するジョブとスケジュールの ID を記録します。変換ではファイルごとの結果を使い、正常に作成できた出力を Silver に反映します。従来の一括変換・選択変換・フォルダ監視も同じ実行ロックと履歴を使います。
+
+## 運用の境界
+
+同じ PC で GUI、MCP、コマンドが同じ `--home` を参照する構成です。データベースと `plugins` は信頼できるローカルの場所に置きます。Bronze と Silver は共有フォルダを指定できます。外部アクセス用の認証機能は備えていません。定期実行を続ける方法は[運用ガイド](operations.md#定期実行)、AI への公開範囲は[接続ガイド](ai.md)にまとめています。

@@ -118,7 +118,7 @@ actions['path-help']=()=>{
     <h3>3. Silver は別のフォルダへ</h3>
     <p>変換結果を保存する専用の場所を指定してください。Bronze と同じ場所や、その親・子フォルダは選べません。</p>
     ${notice('接続確認では Bronze を参照し、Silver には小さな一時フォルダを作成して削除します。パスワードは保存しません。','','shield-check')}
-    <p>フォルダを変更すると自動変換はオフになります。変換ルールと対象件数を確認してから再開してください。</p>
+    <p>保存先を変更すると、フォルダ監視と定期実行が停止します。ジョブ・予定・履歴は保存先の組み合わせごとに管理されます。</p>
     </div>`,cancel('閉じる'),'wide')
 }
 
@@ -165,6 +165,7 @@ function showReview(result) {
     <p>原本や以前の変換結果は移動しません。変換ルールと登録済みのスクリプトは引き継ぎます。</p>
     ${changePaths?notice('変換結果と履歴はこのフォルダの組み合わせで表示されます。以前の場所に戻せば、過去の履歴を確認できます。') : ''}
     ${result.repair_silver?notice('Silver の管理ファイルを作り直します。ネットワーク共有を利用中の場合は、正しいドライブに接続されていることを確認してください。','warn','triangle-alert'):''}
+    ${(changePaths||result.repair_silver||result.create_silver)&&state.data.schedules.some(s=>s.enabled)?notice('現在の定期実行を一時停止します。元の場所に戻した後も再開には確認が必要です。','warn','calendar-clock'):''}
     ${(changePaths||result.repair_silver||result.create_silver)&&state.data.settings.watch?notice('フォルダ監視をオフにします。変換ルールを確認してから再開してください。','warn','radio'):''}
     ${!result.bronze_read_only?notice('このアプリから Bronze にファイルやフォルダを追加できます。','warn','unlock'):''}
     </div>`

@@ -12,19 +12,41 @@ from fastapi import Depends, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import Field, JsonValue
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__
 from .ai import mcp_config
+from .automation import JobSpec, ScheduleSpec
 from .catalog import Catalog
 from .demo import prepare_folder_demo
 from .engine import Engine, Session, Watcher
 from .locations import Folders
 from .models import Approval, Browse, Locations, Rule, Selection, Settings
+from .models import Request as Model
 from .paths import Problem, inside, linked, relative
+from .platform import Platform, Scheduler
 
 STATIC = Path(__file__).with_name("static")
 RELEASE = Path(__file__).resolve().parents[1] / "dist" / "LayerFlow.zip"
+
+
+class ToolRequest(Model):
+    tool_id: str = Field(min_length=1, max_length=128)
+    arguments: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class Execute(ToolRequest):
+    revision: str | None = None
+    plan_token: str | None = None
+
+
+class Confirm(Model):
+    plan_token: str | None = None
+
+
+class Toggle(Model):
+    enabled: bool = Field(strict=True)
 
 
 def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") -> FastAPI:
@@ -32,6 +54,7 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
     ws = engine.ws
     session = Session(engine)
     watcher = Watcher(session)
+    scheduler = Scheduler(session)
     is_demo = (ws.state / "demo").is_file()
     limited = bool(preview_host or is_demo)
     if is_demo:
@@ -56,8 +79,12 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
     async def lifespan(app):
         if monitor:
             watcher.thread.start()
-        yield
-        watcher.close()
+            scheduler.thread.start()
+        try:
+            yield
+        finally:
+            scheduler.close()
+            watcher.close()
 
     app = FastAPI(
         title="LayerFlow",
@@ -144,9 +171,14 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
     @app.get("/api/snapshot")
     def snapshot(settings_only: bool = False):
         current = session.current()
+        platform = Platform(current)
         active_watch = watcher.revision == current.ws.revision
         return {
             **Catalog(current).snapshot(allow_offline=True, settings_only=settings_only),
+            "tools": platform.tools(),
+            "jobs": platform.jobs(),
+            "schedules": platform.schedules(),
+            "scheduler": {"running": scheduler.thread.is_alive(), "error": scheduler.error},
             "settings_only": settings_only,
             "version": __version__,
             "demo": is_demo,
@@ -184,13 +216,83 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
         return config
 
     @app.get("/api/mcp")
-    def mcp(allow_run: bool = False):
-        return mcp_config(ws.home, allow_run=allow_run)
+    def mcp(allow_run: bool = False, allow_tools: bool = False, allow_schedule: bool = False):
+        return mcp_config(
+            ws.home, allow_run=allow_run, allow_tools=allow_tools, allow_schedule=allow_schedule
+        )
 
     @app.post("/api/plugins/{key}")
     def approval(key: str, request: Approval):
+        if preview_host:
+            raise Problem("Python ファイルの登録はローカル版で行ってください。", 403)
         db.approve(key, request.checksum, request.registered)
         return {"id": key, "registered": request.registered}
+
+    @app.get("/api/tools")
+    def tools(current: Engine = active_engine):
+        return Platform(current).tools()
+
+    @app.post("/api/tools/preview")
+    def preview_tool(data: ToolRequest, current: Engine = active_engine):
+        return Platform(current).preview(data.tool_id, data.arguments)
+
+    @app.post("/api/tools/run", status_code=202)
+    def run_tool(data: Execute, current: Engine = active_engine):
+        return {"id": Platform(current).run(**data.model_dump())}
+
+    @app.get("/api/jobs")
+    def jobs(current: Engine = active_engine):
+        return Platform(current).jobs()
+
+    @app.post("/api/jobs")
+    def new_job(data: JobSpec, current: Engine = active_engine):
+        return Platform(current).save_job(data)
+
+    @app.put("/api/jobs/{key}")
+    def edit_job(key: str, data: JobSpec, etag: str | None = None, current: Engine = active_engine):
+        return Platform(current).save_job(data, key, etag)
+
+    @app.delete("/api/jobs/{key}")
+    def remove_job(key: str, etag: str | None = None, current: Engine = active_engine):
+        return Platform(current).delete_job(key, etag)
+
+    @app.post("/api/jobs/{key}/run", status_code=202)
+    def run_job(
+        key: str, data: Confirm | None = None, etag: str | None = None, current: Engine = active_engine
+    ):
+        return {"id": Platform(current).run_job(key, etag=etag, plan_token=data and data.plan_token)}
+
+    @app.get("/api/schedules")
+    def schedules(current: Engine = active_engine):
+        return Platform(current).schedules()
+
+    @app.post("/api/schedules/preview")
+    def preview_schedule(data: ScheduleSpec, current: Engine = active_engine):
+        return Platform(current).preview_schedule(data)
+
+    @app.post("/api/schedules")
+    def new_schedule(data: ScheduleSpec, job_etag: str | None = None, current: Engine = active_engine):
+        return Platform(current).save_schedule(data, job_etag=job_etag)
+
+    @app.put("/api/schedules/{key}")
+    def edit_schedule(
+        key: str,
+        data: ScheduleSpec,
+        etag: str | None = None,
+        job_etag: str | None = None,
+        current: Engine = active_engine,
+    ):
+        return Platform(current).save_schedule(data, key, etag, job_etag)
+
+    @app.post("/api/schedules/{key}/enabled")
+    def enable_schedule(
+        key: str, data: Toggle, etag: str | None = None, current: Engine = active_engine
+    ):
+        return Platform(current).toggle(key, data.enabled, etag)
+
+    @app.delete("/api/schedules/{key}")
+    def remove_schedule(key: str, etag: str | None = None, current: Engine = active_engine):
+        return Platform(current).delete_schedule(key, etag)
 
     @app.post("/api/rules")
     def add_rule(rule: Rule):

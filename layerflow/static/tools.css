@@ -1,0 +1,41 @@
+#sidebar nav {padding-block:12px}
+#sidebar nav a {min-height:42px;margin-bottom:3px}
+.nav-line {margin-block:15px}
+.nav-title {margin-bottom:8px}
+.work-counts {display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:20px;background:white;border:1px solid var(--line);box-shadow:var(--shadow);border-radius:var(--radius);overflow:hidden}
+.work-counts a {display:flex;align-items:center;padding:17px 24px;gap:14px;min-width:0;color:var(--ink);font-weight:600}
+.work-counts a:hover {background:#faf9ff}
+.work-counts a+a {border-left:1px solid var(--rule)}
+.work-counts strong {padding-left:10px;font-size:16px;font-variant-numeric:tabular-nums}
+.work-counts small {display:block;color:var(--muted);font-size:12px;font-weight:400}
+.work-counts a>span,.tool-symbol {display:grid;place-items:center;flex:none;width:41px;height:41px;background:var(--tint);color:var(--purple);border-radius:12px}
+.work-counts a:nth-child(2)>span,.tool-symbol.function {background:#e6f6f1;color:#15765e}
+.work-counts a:nth-child(3)>span {background:#e9f2ff;color:#386bc1}
+.work-counts a>.ico {margin-left:auto;color:var(--quiet)}
+.tool-support,.tool-support span {display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:#606b81;font-size:12px}
+.tool-support {gap:7px 14px}
+.tool-support .ico {color:#748098}
+.script-top {align-items:center}
+.script-foot {flex-wrap:wrap;gap:8px}
+.script p {min-height:3.2em}
+.script .pill {max-width:40%;overflow:hidden;text-overflow:ellipsis}
+.tool-params {margin:14px 0 20px}
+.tool-params summary,.guide summary {cursor:pointer;color:var(--purple);font-weight:550}
+.output-json pre,.tool-params pre {max-height:340px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-height:850px) {
+  #sidebar nav a {min-height:39px;margin-bottom:1px}
+  .nav-line {margin-block:10px}
+  .sidebar-foot {padding-top:6px}
+  .watch {padding-block:10px;margin-bottom:8px}
+}
+@media(max-width:1120px) {
+  .work-counts a {padding:14px;gap:10px}
+}
+@media(max-width:740px) {
+  .work-counts a {padding:13px 4px;justify-content:center;flex-direction:column;font-size:12px;gap:4px;text-align:center}
+  .work-counts a>span {width:34px;height:34px;border-radius:10px}
+  .work-counts small,.work-counts a>.ico {display:none}
+  .work-counts strong {font-size:13px;padding-left:4px}
+  .work-counts {margin-bottom:13px}
+  .script-foot .actions .btn {padding-inline:8px}
+}

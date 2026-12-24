@@ -67,7 +67,7 @@ class Rule(Request):
         return value.strip()
 
     def validate_script(self, script: Script | None):
-        if not script or not script.registered:
+        if not isinstance(script, Script) or not script.registered:
             raise Problem("登録済みのスクリプトを選んでください。", 409)
         if not set(self.extensions).issubset(script.extensions):
             raise Problem("スクリプトに対応していない拡張子が選ばれています。")

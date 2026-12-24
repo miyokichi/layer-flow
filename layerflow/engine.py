@@ -4,30 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
-import signal
-import subprocess
-import sys
 import tempfile
 import threading
-import time
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from filelock import FileLock, Timeout
+from filelock import Timeout
 
+from .execution import Cancelled, Runner, Work
 from .locations import Folders
 from .models import Locations, Rule, Selection, folded
 from .paths import MAX_INPUT, Problem, Workspace, digest, file_info, inside, linked, now
 from .publish import Publisher
 from .registry import Script
-from .store import Store
-
-
-class Cancelled(Exception):
-    pass
 
 
 @dataclass(frozen=True)
@@ -95,14 +85,11 @@ class Plan:
         }
 
 
-class Engine:
+class Engine(Runner):
     def __init__(self, workspace: Workspace, *, allow_offline: bool = False):
-        self.ws = workspace
-        self.db = Store(workspace)
+        super().__init__(workspace)
         self.publisher = Publisher(workspace.silver, self.db, canonical=workspace.customized)
         self.input_prefix = f"source-{self.db.identity}-"
-        self.lock_path = workspace.state / "conversion.lock"
-        self.thread: threading.Thread | None = None
         self.startup_warning = ""
         try:
             with self._lock().acquire(timeout=0):
@@ -113,22 +100,6 @@ class Engine:
             if not allow_offline:
                 raise
             self.startup_warning = str(exc)
-
-    def _lock(self):
-        return FileLock(self.lock_path, thread_local=False)
-
-    @contextmanager
-    def exclusive(self):
-        lock = self._lock()
-        try:
-            lock.acquire(timeout=0)
-        except Timeout:
-            raise Problem("処理が実行中です。完了してからもう一度お試しください。", 409) from None
-        try:
-            self.db.require_current()
-            yield
-        finally:
-            lock.release()
 
     def change_locations(self, data: Locations, *, limited: bool = False) -> dict:
         with self.exclusive():
@@ -153,7 +124,7 @@ class Engine:
     def plan(self, selection: Selection, *, inventory=None) -> Plan:
         self.db.require_current()
         self.publisher.check_owner(required=True)
-        scripts, errors = self.db.scripts()
+        scripts, errors = self.db.converters()
         rules = self.db.rules()
         warnings = list(errors)
         if selection.draft is not None:
@@ -243,65 +214,50 @@ class Engine:
     ) -> str:
         if selection.draft is not None:
             raise Problem("未保存のルールでは実行できません。")
-        lock = self._lock()
-        try:
-            lock.acquire(timeout=0)
-        except Timeout:
-            raise Problem("別の処理が実行中です。完了後にもう一度お試しください。", 409) from None
-        try:
-            self._recover()
-            plan = self.plan(selection)
-            if selection.plan_token and plan.token() != selection.plan_token:
-                raise Problem(
-                    "確認後に原本やルールが変更されました。画面を更新し、もう一度対象を確認してください。",
-                    409,
-                )
-            if restrict is not None:
-                plan.tasks = [task for task in plan.tasks if task.signature in restrict]
-                plan.label = "自動変換"
-            if not plan.tasks:
-                raise Problem(
-                    "変換対象のファイルがありません。条件を確認してください。"
-                    + " ".join(plan.warnings[:2]),
-                    422,
-                )
-            key = self.db.start(plan.label, origin, len(plan.tasks), selection)
-            if background:
-                self.thread = threading.Thread(
-                    target=self._execute,
-                    args=(key, plan, selection.force, lock),
-                    name="layerflow-run",
-                    daemon=False,
-                )
-                self.thread.start()
-            else:
-                self._execute(key, plan, selection.force, lock)
-            return key
-        except BaseException:
-            lock.release()
-            raise
+        return self.dispatch(
+            lambda: self.conversion_work(selection, restrict=restrict),
+            origin=origin,
+            background=background,
+        )
 
-    def _execute(self, key: str, plan: Plan, force: bool, lock: FileLock):
-        failure = ""
-        try:
-            for task in plan.tasks:
-                if self.db.stopping(key):
-                    break
-                item_id = self.db.start_item(key, task)
-                try:
-                    status, message, files = self._convert(key, task, force)
-                except Cancelled:
-                    status, message, files = "cancelled", "中止しました。", []
-                except Exception as exc:  # noqa: BLE001 - record per-file and background errors without losing the batch
-                    status, message, files = "failed", str(exc) or type(exc).__name__, []
-                self.db.finish_item(key, item_id, status, message, files)
-        except Exception as exc:  # noqa: BLE001 - record per-file and background errors without losing the batch
-            failure = str(exc) or type(exc).__name__
-        finally:
+    def conversion_work(
+        self, selection: Selection, *, restrict=None, binding=None, allow_empty=False
+    ) -> Work:
+        self._recover()
+        plan = self.plan(selection)
+        if selection.plan_token and plan.token() != selection.plan_token:
+            raise Problem(
+                "確認後に原本やルールが変更されました。画面を更新し、もう一度対象を確認してください。",
+                409,
+            )
+        if restrict is not None:
+            plan.tasks = [task for task in plan.tasks if task.signature in restrict]
+            plan.label = "自動変換"
+        if not plan.tasks and not allow_empty:
+            raise Problem(
+                "変換対象のファイルがありません。条件を確認してください。" + " ".join(plan.warnings[:2]),
+                422,
+            )
+        return Work(
+            plan.label,
+            lambda key: self._execute(key, plan, selection.force),
+            len(plan.tasks),
+            selection,
+            binding,
+        )
+
+    def _execute(self, key: str, plan: Plan, force: bool):
+        for task in plan.tasks:
+            if self.db.stopping(key):
+                break
+            item_id = self.db.start_item(key, task)
             try:
-                self.db.finish(key, failure)
-            finally:
-                lock.release()
+                status, message, files = self._convert(key, task, force)
+            except Cancelled:
+                status, message, files = "cancelled", "中止しました。", []
+            except Exception as exc:  # noqa: BLE001 - record per-file and background errors without losing the batch
+                status, message, files = "failed", str(exc) or type(exc).__name__, []
+            self.db.finish_item(key, item_id, status, message, files)
 
     def _convert(self, key: str, task: Task, force: bool):
         self.ws.check_bronze()
@@ -375,58 +331,9 @@ class Engine:
             raise Problem("変換中に原本が移動または更新されました。もう一度実行してください。")
 
     def _worker(self, key: str, script: Script, source: Path, output: Path, directory: Path):
-        plugin = ""
-        if script.filename:
-            current = self.db.scripts()[0].get(script.id)
-            if not current or not current.registered or current.checksum != script.checksum:
-                raise Problem("スクリプトが更新または登録解除されました。")
-            plugin = str(inside(self.ws.plugins, script.filename))
-        request = directory / "request.json"
-        request.write_text(
-            json.dumps(
-                {
-                    "source": str(source),
-                    "output": str(output),
-                    "id": script.id,
-                    "function": script.function,
-                    "plugin": plugin,
-                    "checksum": script.checksum,
-                }
-            ),
-            encoding="utf-8",
+        self._process(
+            key, script, directory, {"source": str(source), "output": str(output)}, self.ws.timeout
         )
-        cmd = [sys.executable, "-I", "-B", str(Path(__file__).with_name("worker.py")), str(request)]
-        start = time.monotonic()
-        with subprocess.Popen(
-            cmd,
-            cwd=directory,
-            start_new_session=os.name == "posix",
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        ) as process:
-            try:
-                while process.poll() is None:
-                    try:
-                        process.wait(timeout=0.25)
-                    except subprocess.TimeoutExpired:
-                        if self.db.stopping(key):
-                            raise Cancelled()
-                        if time.monotonic() - start > self.ws.timeout:
-                            raise Problem(f"処理時間が上限の {self.ws.timeout} 秒を超えました。")
-            finally:
-                if process.poll() is None:
-                    if os.name == "posix":
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                    else:
-                        process.kill()
-            if process.returncode != 0:
-                error = directory / "error.txt"
-                msg = error.read_text("utf-8") if error.is_file() else f"終了コード {process.returncode}"
-                raise Problem(f"変換できませんでした。{msg}")
 
 
 class Session:

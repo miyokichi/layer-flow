@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "layerflow-local"
-version = "1.1.0"
-description = "A private, two-layer workspace for business documents"
+version = "2.0.0"
+description = "Local Python tools, automation and document pipelines for people and AI"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115,<1",

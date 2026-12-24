@@ -63,7 +63,7 @@ function runItems(run) {
       <div class="plan-name"><span>${esc(i.source)}</span><small>${esc(i.rule_name)} ・ ${esc(i.script_id)}</small></div>
       ${status(i.status)}</div>
     ${i.message&&i.status!=='skipped'?notice(i.message,i.status==='failed'?'danger':'','circle-alert'):''}
-    ${i.status==='failed'?link('この原本で再試行','retry-source',`data-index="${index}"`,'rotate-cw'):''}
+    ${i.status==='failed'&&!run.request?.draft?link('この原本で再試行','retry-source',`data-index="${index}"`,'rotate-cw'):''}
     ${i.files.map(f=>link(f,'open-silver',`data-path="${attr(f)}"`,'arrow-up-right')).join('')}
   </div>`).join('') || `<p class="subtle">処理を準備しています…</p>`
 }
@@ -73,20 +73,26 @@ export async function showRun(id,offset=0,submitted=false,failures=false,previou
   const done=current.status!=='running'
   const processed=current.success+current.failed+current.skipped
   const more=current.item_count > offset+50
-  const title=done?'実行結果':'変換を実行中'
+  const title=done?'実行結果':current.tool_id?'実行中':'変換を実行中'
+  const tool=current.tool_id&&state.data.tools.find(t=>t.id===current.tool_id&&t.registered)
+  const details=(label,v)=>`<div class="code-box output-json"><div><span>${label}</span>${button('コピー','copy','copy-code','sm')}</div><pre>${esc(JSON.stringify(v,null,2))}</pre></div>`
+  const retry=tool?button('もう一度実行','rotate-cw','invoke-tool','',`data-tool="${attr(tool.id)}" data-arguments="${attr(JSON.stringify(current.arguments))}"`):''
   const modalBody=`<div class="job" data-job="${attr(id)}" data-offset="${offset}">
     <div class="plan-title"><h3>${esc(current.label)}</h3>${status(current.status)}</div>
     <p class="subtle">${stamp(current.started,true)}　・　${esc(origins[current.origin])}</p>
     <div class="job-progress"><div><span>${esc(summary(current))}</span><strong>${processed} / ${current.total} 件</strong></div>
       <progress value="${processed}" max="${current.total||1}"></progress></div>
     ${current.message?notice(current.message,'danger'):''}
+    ${current.tool_id?`<p class="subtle">${esc(current.tool_id)}${current.schedule_id?' ・ スケジュールによる実行':''}</p>
+      ${current.status==='success'&&current.request&&Object.keys(current.request).length===0?details('実行結果',current.result):''}
+      <details class="tool-params"><summary>実行時の引数</summary>${details('引数',current.arguments)}</details>`:''}
     ${!done?notice(current.stop?'処理を中止しています。':'この画面を閉じても処理は続きます。'):''}
     ${done&&current.failed&&current.failed<processed?
       button(failures?'すべて表示':'失敗のみ表示','list-filter','filter-result','sm'):''}
     <div class="result-list">${runItems(current)}</div>
     ${more||offset?`<div class="pager">${button('前へ','chevron-left','run-prev','sm',offset?'':'disabled')}
      ${offset+1}〜${offset+current.items.length} 件 ${button('次へ','chevron-right','run-next','sm',more?'':'disabled')}</div>`:''}</div>`
-  const footer=done ? (current.origin==='watch'?'':button('もう一度実行','rotate-cw','rerun')) + button('閉じる','','close','primary') :
+  const footer=done ? (current.tool_id?retry:current.origin==='watch'?'':button('もう一度実行','rotate-cw','rerun')) + button('閉じる','','close','primary') :
     button('中止する','square','stop-job','danger-btn',current.stop?'disabled':'') + cancel('閉じる')
   modal(title,modalBody,footer,'wide')
   actions['stop-job']=async()=>{

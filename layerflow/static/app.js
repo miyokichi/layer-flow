@@ -2,12 +2,13 @@ import {$,actions,ago,api,button,cancel,clipboard,close,empty,error,link,modal,n
 import {sidebar,topbar,dashboard,rulesView,scriptsView,historyView,aiView,settingsView,
   filteredRules,filteredScripts,historyList} from './views.js'
 import {filesView,updateFiles} from './files.js'
+import {jobsView,schedulesView} from './jobs.js'
 import './rules.js'
 import './scripts.js'
 import './runs.js'
 import './uploads.js'
 
-const views={dashboard,files:filesView,rules:rulesView,scripts:scriptsView,history:historyView,ai:aiView,settings:settingsView}
+const views={dashboard,jobs:jobsView,schedules:schedulesView,files:filesView,rules:rulesView,scripts:scriptsView,history:historyView,ai:aiView,settings:settingsView}
 const perPage=40
 let updating=0
 async function history(reset=true) {
@@ -16,12 +17,18 @@ async function history(reset=true) {
   state.historyMore=runs.length>perPage
   state.history=(reset?[]:state.history).concat(runs.slice(0,perPage))
 }
-async function config(allow=false) {
-  const content=await api('mcp?allow_run='+allow)
-  if(state.page!=='ai'||!$('#config-code'))return
+let configVersion=0
+async function config() {
+  const version=++configVersion
+  const on=key=>$('[data-action="'+key+'"]').getAttribute('aria-checked')==='true'
+  const run=on('ai-permission'), tools=on('ai-tools'), schedule=on('ai-schedule')
+  const content=await api(`mcp?allow_run=${run}&allow_tools=${tools}&allow_schedule=${schedule}`)
+  if(version!==configVersion||state.page!=='ai'||!$('#config-code'))return
   $('#config-code').textContent=JSON.stringify(content,null,2)
-  $('#allow-tool').hidden=!allow
-  $('[data-action="ai-permission"]').setAttribute('aria-checked',String(allow))
+  $('#allow-tool').hidden=!run
+  $('#ai-tools-list').hidden=!tools
+  $('#ai-tools-run').hidden=!run||!tools
+  $('#ai-schedules-list').hidden=!schedule
 }
 function render() {
   $('#sidebar').innerHTML=sidebar()
@@ -45,7 +52,7 @@ state.reload=async(full=false)=>{
   if(token===updating)render()
 }
 state.navigate=async()=>{
-  const key=location.hash.slice(1)
+  const key=location.hash==='#tools'?'scripts':location.hash.slice(1)
   state.page=Object.hasOwn(pages,key)?key:'dashboard'
   document.body.classList.remove('menu-open')
   $('#menu').hidden=true
@@ -93,7 +100,14 @@ actions['history-more']=async()=>{
   await history(false)
   $('#history-list').innerHTML=historyList()
 }
-actions['ai-permission']=el=>config(el.getAttribute('aria-checked')!=='true')
+actions['ai-permission']=actions['ai-tools']=actions['ai-schedule']=el=>{
+  const on=el.getAttribute('aria-checked')!=='true'
+  el.setAttribute('aria-checked',String(on))
+  if(on&&el.dataset.action==='ai-schedule'){
+    for(const key of ['ai-tools','ai-permission'])$('[data-action="'+key+'"]').setAttribute('aria-checked','true')
+  } else if(!on)$('[data-action="ai-schedule"]').setAttribute('aria-checked','false')
+  return config()
+}
 actions['copy-path']=el=>clipboard(el.dataset.path)
 actions['copy-code']=el=>clipboard(el.closest('.code-box,.preview-text').querySelector('pre').textContent)
 actions.help=()=>{
@@ -106,8 +120,8 @@ actions.help=()=>{
     <h3>標準の変換形式</h3><ul><li>PowerPoint → Markdown（旧形式 .ppt は LibreOffice が必要）</li>
        <li>Excel → シートごとの CSV</li><li>Word（.docx）→ Markdown</li>
        <li>PDF → テキスト（画像の OCR は含みません）</li><li>テキスト・CSV → UTF-8</li></ul>
-    <h3>自動変換と拡張</h3><p>「フォルダ監視」を有効にすると起動中に新規・更新ファイルを変換します。独自の関数は「スクリプト」から登録できます。</p>
-    <div class="actions">${link('スクリプトを開く','go','data-page="scripts"')}${link('AI 連携を設定','go','data-page="ai"')}</div>
+    <h3>ツールとジョブ</h3><p>「フォルダ監視」を有効にすると起動中に新規・更新ファイルを変換します。「ツール」で Python 関数を登録して引数を入力し、実行内容を確認できます。よく使う設定はジョブに保存し、「スケジュール」で繰り返し実行できます。</p>
+    <div class="actions">${link('ツールを開く','go','data-page="scripts"')}${link('AI 連携を設定','go','data-page="ai"')}</div>
     </div>`,cancel('閉じる'),'wide')
 }
 
@@ -173,7 +187,7 @@ setInterval(async()=>{
   try {
     const latest=(await api('runs?limit=1'))[0]
     const last=state.data.history[0]
-    if(latest?.id!==last?.id||latest?.status!==last?.status||active)await state.reload()
+    if(latest?.id!==last?.id||latest?.status!==last?.status||active||(['jobs','schedules'].includes(state.page)&&every%15===0))await state.reload()
   } catch {} finally {checking=false}
 },1200)
 

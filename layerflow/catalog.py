@@ -64,7 +64,7 @@ class Catalog:
         self.engine.publisher.check_owner(required=True)
         originals = self.ws.inventory()[0]
         return list(
-            self._outputs(self.db.bundles(), {f["path"]: f for f in originals}, self.db.scripts()[0])
+            self._outputs(self.db.bundles(), {f["path"]: f for f in originals}, self.db.converters()[0])
         )
 
     def snapshot(self, *, allow_offline=False, settings_only=False) -> dict:
@@ -94,7 +94,7 @@ class Catalog:
             if self.engine.startup_warning and not errors_by_layer:
                 warnings.append(self.engine.startup_warning)
         originals = {f["path"]: f for f in files}
-        scripts, errors = self.db.scripts()
+        scripts, errors = self.db.converters()
         rules = self.db.rules()
         bundles = {} if "silver" in errors_by_layer or settings_only else self.db.bundles()
         silver = list(self._outputs(bundles, originals, scripts))
@@ -177,7 +177,7 @@ class Catalog:
                 sources[bundle["source"]] = file_info(source, self.ws.bronze)
         except (OSError, Problem):
             pass
-        entry = next(self._outputs({bundle["target"]: bundle}, sources, self.db.scripts()[0]), None)
+        entry = next(self._outputs({bundle["target"]: bundle}, sources, self.db.converters()[0]), None)
         if not entry:
             raise Problem("この変換結果は見つかりません。", 404)
         file = inside(self.ws.silver, entry["path"])
