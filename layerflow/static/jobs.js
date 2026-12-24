@@ -1,6 +1,7 @@
 import {$,$$,actions,api,attr,button,cancel,close,confirmBox,empty,esc,icon,iconBtn,
-  link,modal,nav,notice,option,origins,pill,stamp,state,title,toast,toggle} from './ui.js'
+  link,modal,nav,notice,option,origins,pill,stamp,state,status,title,toast,toggle} from './ui.js'
 import {showRun} from './runs.js'
+import {toolIcon} from './workspace.js'
 
 const weekdays=['月','火','水','木','金','土','日']
 const frequencies={interval:'一定間隔',daily:'毎日',weekly:'毎週',monthly:'毎月'}
@@ -26,67 +27,137 @@ function cadence(s) {
   return `${frequencies[s.frequency]}${days} ${s.time}`
 }
 
-function jobRow(job) {
+function identity(job,tool) {
+  const layerflow=tool&&tool.kind!=='function'
+  const name=tool?.name||job.tool_id
+  return `<div class="jobs-identity">
+    ${toolIcon(tool||{kind:'function'},true)}
+    <div><h3>${esc(job.name)}</h3><small>${layerflow?'LayerFlow / ':''}${esc(name)}</small></div></div>`
+}
+
+function lastExecution(run,schedule) {
+  const id=run?.id||schedule?.last_run_id
+  const iso=run?.started||schedule?.last_run
+  const date=schedule?dateAt(iso,schedule.timezone):stamp(iso)
+  const badge=run?.status?status(run.status):id?'履歴を見る':''
+  const title=run?`${origins[run.origin]||run.origin} ・ ${date} の実行結果`:'実行結果を表示'
+  const label=`${badge}${iso?`<small>${date}${schedule?' '+zone(schedule.timezone):''}${id?icon('arrow-up-right',13):''}</small>`:''}`
+  return `<div class="jobs-cell"><span class="jobs-key">直近の実行</span>
+    ${id?`<button type="button" class="jobs-last" title="${attr(title)}" data-action="show-run" data-id="${attr(id)}">${label}</button>`:
+      label||'<span class="jobs-muted" title="直近の実行履歴に記録がありません">—</span>'}</div>`
+}
+
+function nextExecution(next,count,job) {
+  let content
+  if(next) {
+    const time=next.enabled?dateAt(next.next_run,next.timezone)+' '+zone(next.timezone):'停止中'
+    const timing=cadence(next)+(next.enabled?'':' '+zone(next.timezone))
+    content=`<strong>${time}</strong><small>${esc(timing)}${count>1?` ・ ほか ${count-1} 件`:''}</small>`
+  } else content=`<span class="jobs-muted">${canSchedule(job)?'未設定':'手動のみ'}</span>`
+  if(job&&next)content=`<button type="button" title="スケジュールを表示" data-action="job-schedules" data-id="${attr(job.id)}">${content}</button>`
+  return `<div class="jobs-cell jobs-next"><span class="jobs-key">次回の実行</span>${content}</div>`
+}
+
+function jobRow(job,recent) {
   const tool=toolById(job.tool_id), id=`data-id="${attr(job.id)}"`
-  const schedules=state.data.schedules.filter(s=>s.job_id===job.id)
-  const info=job.problem || (!tool && 'ツールの登録を確認してください。')
-  return `<article class="jobs-row">
-    <span class="jobs-icon">${icon(tool?.kind==='function'?'braces':'workflow',21)}</span>
-    <div class="jobs-name"><h3>${esc(job.name)}</h3>
-      <span>${esc(tool?.name||job.tool_id)}</span></div>
-    <div class="jobs-detail">${schedules.length?link(`スケジュール ${schedules.length} 件`,'go','data-page="schedules"'):
-      canSchedule(job)?'スケジュールなし':'手動実行のみ'}
-      <small>${esc(origins[job.origin]||job.origin)} ・ ${stamp(job.updated)} 更新</small></div>
+  const schedules=state.data.schedules.filter(s=>s.job_id===job.id).sort(byNext)
+  const info=job.problem||(!tool&&'ツールの登録を確認してください。')
+  const previous=schedules.filter(s=>s.last_run_id&&s.last_run).sort((a,b)=>b.last_run.localeCompare(a.last_run))[0]
+  let run=recent.find(r=>r.job_id===job.id)
+  if(previous&&(!run||previous.last_run>run.started))run=recent.find(r=>r.id===previous.last_run_id)
+  return `<article class="jobs-row" data-category="${attr(category(tool))}">
+    ${identity(job,tool)}${lastExecution(run,run?null:previous)}${nextExecution(schedules[0],schedules.length,job)}
     <div class="jobs-controls">
-      ${button('実行','play','run-job','sm play',id+(info?' disabled':''))}
-      ${canSchedule(job)?button('定期実行','calendar-clock','new-schedule','sm',`data-job="${attr(job.id)}" title="スケジュールを追加"`):''}
+      ${button('実行','play','run-job','sm play',id+(info||run?.status==='running'?' disabled':''))}
+      ${canSchedule(job)?iconBtn('calendar-clock','スケジュールを追加','new-schedule',`data-job="${attr(job.id)}"`):''}
       ${iconBtn('pencil','ジョブを編集','edit-job',id)}
       ${iconBtn('trash-2','ジョブを削除','delete-job',id)}
     </div>${info?notice(info,'warn','circle-alert'):''}</article>`
 }
 
-function scheduleRow(s) {
-  const id=`data-id="${attr(s.id)}"`, job=jobById(s.job_id)
-  const last=s.last_run?dateAt(s.last_run,s.timezone):'未実行'
-  const issue=s.last_error||job?.problem
-  return `<article class="jobs-row schedule-row">
-    <div class="schedule-state">${toggle(s.enabled,`${job?.name||s.job_id} の定期実行`,'toggle-schedule',id)}
-      ${s.enabled?'有効':'停止中'}</div>
-    <div class="jobs-name"><h3>${esc(job?.name||s.job_id)}</h3>
-      <span>${esc(cadence(s))} ・ ${zone(s.timezone)} ・ ${esc(origins[s.origin]||s.origin)}</span></div>
-    <div class="jobs-detail"><div>次回　<strong>${s.enabled?dateAt(s.next_run,s.timezone):'—'}</strong></div>
-      <small>前回　${s.last_run_id?link(last,'show-run',`data-id="${attr(s.last_run_id)}"`):last}</small></div>
+function scheduleRow(s,recent) {
+  const id=`data-id="${attr(s.id)}"`
+  const job=jobById(s.job_id)||{name:s.job_id,problem:'ジョブが見つかりません。一覧を更新してください。'}
+  const run=recent.find(r=>r.id===s.last_run_id)
+  const issue=s.last_error||job.problem
+  const attention=issue||['failed','interrupted','partial'].includes(run?.status)
+  return `<article class="jobs-row schedule-row" data-enabled="${s.enabled}" data-attention="${Boolean(attention)}">
+    ${identity(job,toolById(job.tool_id))}${lastExecution(run,s)}${nextExecution(s,1)}
     <div class="jobs-controls">
+      <div class="schedule-state">${toggle(s.enabled,`${job.name} の定期実行`,'toggle-schedule',id)}
+        ${s.enabled?'有効':'停止中'}</div>
       ${iconBtn('pencil','スケジュールを編集','edit-schedule',id)}
       ${iconBtn('trash-2','スケジュールを削除','delete-schedule',id)}
     </div>${issue?notice(issue,'danger','circle-alert'):''}</article>`
 }
 
-function collection(scheduling,records,blank) {
-  if(!records.length)return `<section class="card">${blank}</section>`
-  return `<section class="card"><div class="card-tools">
-    <h2>${scheduling?'実行予定':'保存済みジョブ'}<span class="count" id="jobs-count">${records.length}</span></h2>
-    <label class="input-search">${icon('search',17)}<input type="search" id="jobs-query" placeholder="ジョブ名などで検索" aria-label="ジョブ名などで検索"></label>
-    </div><div id="jobs-rows">${records.map(scheduling?scheduleRow:jobRow).join('')}</div>
-    <div id="jobs-missing" hidden>${empty('search-x','該当する項目がありません','検索条件を変更してください。')}</div></section>`
+const byNext=(a,b)=>(a.next_run||'9999').localeCompare(b.next_run||'9999')
+const category=tool=>tool?.kind==='function'?tool.category||'その他':tool?'LayerFlow':'未登録'
+const scheduleStates={all:'すべて',enabled:'有効',paused:'停止中',attention:'要確認'}
+let scheduleSearch=''
+actions['job-schedules']=el=>{
+  scheduleSearch=jobById(el.dataset.id).name
+  nav('schedules')
 }
-document.addEventListener('input',e=>{
-  if(e.target.id!=='jobs-query')return
-  const term=e.target.value.trim().toLowerCase()
+
+function collection(scheduling,records,blank) {
+  const {activity,history}=state.data
+  const recent=activity?.recent||history||[]
+  const page=scheduling?'schedules':'jobs'
+  const previous=$(`#jobs-query[data-page="${page}"]`)
+  const query=(scheduling&&scheduleSearch)||previous?.value||''
+  if(scheduling)scheduleSearch=''
+  if(!records.length)return `<section class="card jobs-panel">${blank}</section>`
+  const categories=scheduling?[]:[...new Set(records.map(job=>category(toolById(job.tool_id))))]
+  const group=previous?$('#jobs-filter')?.value:''
+  const filter=scheduling?Object.entries(scheduleStates):[['','すべてのカテゴリ'],...categories.map(c=>[c,c])]
+  const row=scheduling?scheduleRow:jobRow
+  return `<section class="card jobs-panel"><div class="jobs-tools">
+    <h2>${scheduling?'実行予定':'保存済みジョブ'}<span class="count" id="jobs-count">${records.length}</span></h2>
+    <div><label class="input-search">${icon('search',16)}<input type="search" id="jobs-query" data-page="${page}"
+      placeholder="ジョブ名・ツール名で検索" value="${attr(query)}" aria-label="ジョブ名・ツール名で検索"></label>
+    <select id="jobs-filter" aria-label="${scheduling?'スケジュールの状態':'ツールのカテゴリ'}">
+      ${filter.map(([key,label])=>option(key,label,key===group)).join('')}</select></div>
+    </div><div class="jobs-head" aria-hidden="true"><span>ジョブ / ツール</span><span>直近の実行</span>
+      <span>次回の実行</span><span>${scheduling?'状態・操作':'操作'}</span></div>
+    <div id="jobs-rows">${records.map(item=>row(item,recent)).join('')}</div>
+    <div id="jobs-missing" hidden>${empty('search-x','該当する項目がありません','検索条件を変更してください。',link('条件をクリア','clear-jobs','','rotate-ccw'))}</div></section>`
+}
+
+function filterJobs() {
+  const input=$('#jobs-query')
+  if(!input)return
+  const term=input.value.trim().toLowerCase(), group=$('#jobs-filter').value
   const rows=$$('#jobs-rows article')
-  for(const row of rows)row.hidden=!row.textContent.toLowerCase().includes(term)
-  const count=rows.filter(row=>!row.hidden).length
+  let count=0
+  for(const row of rows) {
+    const {category,enabled,attention}=row.dataset
+    const matches=category?(!group||category===group):
+      group==='all'||group===(enabled==='true'?'enabled':'paused')||(group==='attention'&&attention==='true')
+    row.hidden=!matches||!$('.jobs-identity',row).textContent.toLowerCase().includes(term)
+    if(!row.hidden)count++
+  }
   $('#jobs-count').textContent=count
   $('#jobs-missing').hidden=!!count
+}
+document.addEventListener('input',e=>{
+  if(e.target.id==='jobs-query'||e.target.id==='jobs-filter')filterJobs()
 })
+actions['clear-jobs']=()=>{
+  if(!$('#jobs-query'))return
+  $('#jobs-query').value=''
+  $('#jobs-filter').selectedIndex=0
+  filterJobs()
+}
 
 export function jobsView() {
   const available=state.data.tools.some(t=>t.registered)
   const add=button('ジョブを作成','plus','new-job','primary',available?'':'disabled')
-  return title('ジョブ',add,'ツールと入力内容をまとめて保存し、同じ条件で繰り返し実行できます。')+
-    collection(false,state.data.jobs,empty('list-checks','ジョブはまだありません',
-      available?'よく使う処理を保存すると、すぐに実行したり、定期実行を設定したりできます。':'先にツールを登録してください。',
-      button('ツールを見る','box','go','','data-page="scripts"')))
+  queueMicrotask(filterJobs)
+  return title('ジョブ',add,'ツールと入力内容を保存して、同じ条件で繰り返し実行できます。')+
+    collection(false,state.data.jobs,empty('briefcase-business','ジョブはまだありません',
+      available?'ツールを選び、よく使う入力内容に名前を付けて保存しましょう。':'先にツールを登録してください。',
+      button('ツールを見る','boxes','go','','data-page="scripts"')))
 }
 
 export function schedulesView() {
@@ -94,10 +165,10 @@ export function schedulesView() {
   const ready=jobs.some(canSchedule)
   const add=button('スケジュールを追加','plus','new-schedule','primary',ready?'':'disabled')
   const message=scheduler.error||(!scheduler.running?'スケジューラーが停止しています。定期実行にはサーバーの起動が必要です。':'')
-  const sorted=[...schedules].sort((a,b)=>(a.next_run||'9999').localeCompare(b.next_run||'9999'))
+  queueMicrotask(filterJobs)
   return title('スケジュール',add,'サーバーの起動中に、指定した間隔や時刻でジョブを自動実行します。')+
     (message?notice(message,'warn','circle-alert'):'')+
-    collection(true,sorted,empty('calendar-clock','スケジュールはまだありません',
+    collection(true,[...schedules].sort(byNext),empty('calendar-clock','スケジュールはまだありません',
       ready?'「スケジュールを追加」からジョブと実行時刻を選びます。':'まず、定期実行できるツールをジョブとして保存してください。',
       ready?link('ジョブを見る','go','data-page="jobs"'):button('ジョブを作成','plus','new-job')))
 }
@@ -139,7 +210,7 @@ ${esc(value)}</textarea>`
     const folder=tool.kind!=='function' && name==='folder'
     const placeholder=folder?'Bronze 直下':tool.kind==='converter'&&name==='destination'?tool.id:''
     input=`<input type="text" ${attributes} ${required} ${folder?'list="job-folders"':''} value="${attr(value)}" placeholder="${placeholder}">`
-    if(folder)input+=`<datalist id="job-folders">${state.data.folders.map(f=>option(f,f)).join('')}</datalist>`
+    if(folder)input+=`<datalist id="job-folders">${(state.data.folders||[]).map(f=>option(f,f)).join('')}</datalist>`
   }
   const label=esc(spec.label)+(required?' <span class="job-required">必須</span>':'')
   const checkbox=spec.type==='boolean'&&!spec.enum
@@ -155,8 +226,40 @@ function argumentsForm(tool,args) {
       link('変換ルールを開く','go','data-page="rules"')
   const names=Object.keys(tool.input_schema.properties||{})
   const retention=tool.kind==='function'?`<p class="hint">引数と結果は端末の実行履歴に残ります。${tool.allow_ai?'AI 連携でツールの参照を許可すると、AI からも確認できます。':''}</p>`:''
-  return `<p>${esc(tool.description)}</p>${retention}${names.map((name,i)=>inputField(tool,name,i,args)).join('')||
+  const example=tool.example&&Object.keys(tool.example).length?`<div class="job-example">
+    ${link('入力例を使う','tool-example','','lightbulb')}
+    <div id="confirm-example" hidden role="alert">入力済みの値を例に置き換えますか？
+      <div>${button('キャンセル','','cancel-example','sm')}${button('置き換える','','apply-example','sm primary')}</div>
+    </div></div>`:''
+  return `<p>${esc(tool.description)}</p>${retention}${example}${names.map((name,i)=>inputField(tool,name,i,args)).join('')||
     '<span class="hint">入力項目はありません。</span>'}`
+}
+
+actions['tool-example']=el=>{
+  const tool=toolById($('#job-tool').value)
+  const changed=$$('#tool-arguments [data-arg]').some(field=>{
+    if(!Object.hasOwn(tool.example,field.name))return false
+    const spec=parameter(tool,field.name)
+    const raw=v=>v==null?'':typeof v==='object'?JSON.stringify(v,null,2):String(v)
+    const now=field.disabled?'':field.type==='checkbox'?String(field.checked):field.value
+    const original=spec.type==='boolean'&&!spec.enum?spec.default??false:spec.default??spec.enum?.[0]
+    return field.validity.badInput||now!==raw(original)&&now!==raw(tool.example[field.name])
+  })
+  if(!changed)return actions['apply-example']()
+  el.hidden=true
+  $('#confirm-example').hidden=false
+}
+actions['cancel-example']=()=>{
+  $('#confirm-example').hidden=true
+  $('#tool-arguments [data-action="tool-example"]').hidden=false
+}
+actions['apply-example']=()=>{
+  const tool=toolById($('#job-tool').value)
+  for(const [i,field] of $$('#tool-arguments [data-arg]').entries()) {
+    if(Object.hasOwn(tool.example,field.name))field.closest('.field').outerHTML=inputField(tool,field.name,i,tool.example)
+  }
+  actions['cancel-example']()
+  $('#tool-arguments [data-arg]:enabled')?.focus()
 }
 function readInput(tool) {
   const args=Object.create(null)
@@ -183,15 +286,21 @@ function editor(save,toolId,args={},job) {
   const scheduling=save&&!job&&state.page==='schedules'
   const tools=state.data.tools.filter(t=>t.registered&&(!scheduling||t.schedulable))
   if(!tools.length)throw new Error('先にツールを登録してください。')
-  const selected=toolId?tools.find(t=>t.id===toolId):tools.find(t=>!missingRules(t))
+  const groups=[
+    ['登録したツール',tools.filter(t=>t.kind==='function'&&!t.builtin)],
+    ['標準ツール',tools.filter(t=>t.kind==='function'&&t.builtin)],
+    ['LayerFlow',tools.filter(t=>t.kind!=='function')]
+  ]
+  const selected=toolId?tools.find(t=>t.id===toolId):groups.flatMap(([,items])=>items).find(t=>!missingRules(t))
+  const choices=groups.filter(([,items])=>items.length).map(([label,items])=>
+    `<optgroup label="${label}">${items.map(t=>option(t.id,t.name,selected===t)).join('')}</optgroup>`).join('')
   const count=job?state.data.schedules.filter(s=>s.job_id===job.id).length:0
   const controls=save?button('保存する','save','save-job','primary'):button('実行内容を確認','arrow-right','preview-tool','primary')
   modal(save?(job?'ジョブを編集':'ジョブを作成'):'ツールを実行',`<form id="job-form">
     ${save?`<label class="field">ジョブ名<input name="name" id="job-name" required autofocus maxlength="80"
-      value="${attr(job?.name)}" placeholder="例　営業資料の変換"></label>`:''}
+      value="${attr(job?.name)}" placeholder="例　週次の売上集計"></label>`:''}
     <label class="field">ツール<select name="tool_id" id="job-tool">
-      ${selected?'':option('','選択してください')}
-      ${tools.map(t=>option(t.id,t.name,selected===t)).join('')}</select></label>
+      ${selected?'':option('','選択してください')}${choices}</select></label>
     <div id="tool-arguments">${argumentsForm(selected,args)}</div>
     ${job?.problem?notice(job.problem,'warn'):''}
     ${count?notice(`このジョブには ${count} 件のスケジュールがあります。ツールや入力内容を変更すると定期実行が停止します。内容を確認後、再開してください。`,'warn'):''}
@@ -229,7 +338,10 @@ function editor(save,toolId,args={},job) {
     if(state.page==='schedules'&&!job) {
       await state.reload()
       if(canSchedule(jobById(saved.id)))scheduleEditor(saved.id)
-    } else if(state.page==='jobs')await state.reload()
+    } else if(state.page==='jobs'){
+      actions['clear-jobs']()
+      await state.reload()
+    }
     else nav('jobs')
   }
 }
@@ -285,7 +397,7 @@ async function previewTool(data,source,job) {
   const result=await api('tools/preview','POST',data)
   if(!source.isConnected||(!job&&!$('#modal').open))return
   const {plan,revision,arguments:args}=result
-  const busy=state.data.history[0]?.status==='running'
+  const busy=(state.data.activity?.recent||state.data.history||[])[0]?.status==='running'
   modal('実行内容の確認',`<h3>${esc(job?.name||tool.name)}</h3>${job?`<p>${esc(tool.name)}</p>`:''}
     ${inputSummary(tool,args)}${planDetails(plan,args.force)}
     ${busy?notice('別の処理が実行中です。完了後にもう一度お試しください。','warn'):''}`,
@@ -395,7 +507,10 @@ function scheduleEditor(jobId,current) {
     await api(path+(path.includes('?')?'&':'?')+'job_etag='+etag,current?'PUT':'POST',data)
     close()
     toast('スケジュールを保存しました')
-    if(state.page==='schedules')await state.reload()
+    if(state.page==='schedules'){
+      actions['clear-jobs']()
+      await state.reload()
+    }
     else nav('schedules')
   }
 }

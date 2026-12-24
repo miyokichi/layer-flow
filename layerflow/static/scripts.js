@@ -1,5 +1,5 @@
 import {$,actions,api,attr,button,cancel,close,confirmBox,esc,fileIcon,iconBtn,link,modal,
-  notice,pill,state,toast} from './ui.js'
+  notice,pill,state,stamp,toast} from './ui.js'
 
 const byId=id=>state.data.tools.find(t=>t.id===id)
 const sample=`from layerflow import tool
@@ -68,12 +68,16 @@ actions['approve-script']=el=>{
       toast(allow?'関数を登録しました':'登録を解除しました')
     },!allow)
 }
-actions['script-detail']=el=>{
+actions['script-detail']=async el=>{
   const s=byId(el.dataset.id)
   if(!s) throw new Error('関数が見つかりません。一覧を更新してください。')
-  const linked=state.data.rules.filter(r=>r.script_id===s.id), data=`data-id="${s.id}"`, tool=`data-tool="${s.id}"`
+  const rules=state.data.rules||(s.kind==='converter'?(await api('snapshot?settings_only=true')).rules:[])
+  if(!el.isConnected)return
+  const linked=rules.filter(r=>r.script_id===s.id), data=`data-id="${s.id}"`, tool=`data-tool="${s.id}"`
+  const stats=state.data.activity.tools.find(t=>t.tool_id===s.id)
   const info=[['ツール ID',s.id],['バージョン',s.version],['実装',s.filename||'組み込み'],
     ['AI 連携',s.allow_ai?'許可':s.kind==='converter'?'変換ルール経由のみ':'対象外'],['定期実行',s.schedulable?'許可':'対象外']]
+  if(stats)info.push(['直近 30 日',stats.count+' 回実行'],['最終実行',stamp(stats.last_run,true)])
   if(s.extensions)info.push(['対象拡張子',s.extensions.join(' / ')],['出力形式',s.output])
   modal('ツール詳細',`<div class="detail-title">${fileIcon(s.extensions?.[0]||'py',36)}
      <div><h3>${esc(s.name)}</h3>${pill(s.builtin?'標準':s.registered?'登録済み':'未登録','gray')}</div></div>

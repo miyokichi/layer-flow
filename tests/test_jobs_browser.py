@@ -124,7 +124,8 @@ def test_rule_as_job_and_mcp_settings(job_page, source):
 
     page = job_page
     original = source()
-    page.locator('#sidebar nav a[href="#rules"]').click()
+    page.locator('#sidebar nav a[href="#layerflow"]').click()
+    page.locator('#layer-nav a[href="#rules"]').click()
     action(page, "rule-menu", '[data-id="texts"]').click()
     page.locator('#menu [data-action="new-job"]').click()
     expect(page.locator("#job-tool")).to_have_value("layerflow.convert")

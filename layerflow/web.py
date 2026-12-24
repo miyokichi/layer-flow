@@ -16,6 +16,7 @@ from pydantic import Field, JsonValue
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__
+from .activity import activity
 from .ai import mcp_config
 from .automation import JobSpec, ScheduleSpec
 from .catalog import Catalog
@@ -50,9 +51,11 @@ class Toggle(Model):
 
 
 def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") -> FastAPI:
-    db = engine.db
     ws = engine.ws
     session = Session(engine)
+    # A blocked network share must not delay the dashboard via the document
+    # session's refresh lock. Both sessions check the same workspace revision.
+    metadata = Session(engine, platform_only=True)
     watcher = Watcher(session)
     scheduler = Scheduler(session)
     is_demo = (ws.state / "demo").is_file()
@@ -169,12 +172,31 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
         return FileResponse(RELEASE, filename="LayerFlow.zip", media_type="application/zip")
 
     @app.get("/api/snapshot")
-    def snapshot(settings_only: bool = False):
-        current = session.current()
+    def snapshot(settings_only: bool = False, platform_only: bool = False):
+        current = (metadata if platform_only else session).current()
         platform = Platform(current)
         active_watch = watcher.revision == current.ws.revision
+        if platform_only:
+            # layerflow.convert exposes its enabled rule IDs and labels through
+            # its input schema. No catalog, file or conversion history scan.
+            details = {
+                "plugin_errors": platform.plugin_errors,
+                "settings": current.db.settings().model_dump(),
+                "locations": {"revision": current.ws.revision},
+                "paths": {"plugins": str(current.ws.plugins), "home": str(current.ws.home)},
+            }
+        else:
+            details = Catalog(current).snapshot(allow_offline=True, settings_only=settings_only)
+            details["locations"] = folders(current).info()
+            details["paths"] = {
+                name: str(getattr(current.ws, name)) for name in ("bronze", "silver", "plugins", "home")
+            }
+        usage = activity(current.db)
         return {
-            **Catalog(current).snapshot(allow_offline=True, settings_only=settings_only),
+            **details,
+            "platform_only": platform_only,
+            "activity": usage,
+            "history": usage["recent"][:8],
             "tools": platform.tools(),
             "jobs": platform.jobs(),
             "schedules": platform.schedules(),
@@ -183,10 +205,6 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
             "version": __version__,
             "demo": is_demo,
             "downloadable": has_release(),
-            "paths": {
-                name: str(getattr(current.ws, name)) for name in ("bronze", "silver", "plugins", "home")
-            },
-            "locations": folders(current).info(),
             "watcher": {
                 "last_scan": watcher.last_scan if active_watch else None,
                 "error": watcher.error if active_watch else "",
@@ -216,16 +234,25 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
         return config
 
     @app.get("/api/mcp")
-    def mcp(allow_run: bool = False, allow_tools: bool = False, allow_schedule: bool = False):
+    def mcp(
+        allow_run: bool = False,
+        allow_tools: bool = False,
+        allow_schedule: bool = False,
+        no_layerflow: bool = False,
+    ):
         return mcp_config(
-            ws.home, allow_run=allow_run, allow_tools=allow_tools, allow_schedule=allow_schedule
+            ws.home,
+            allow_run=allow_run,
+            allow_tools=allow_tools,
+            allow_schedule=allow_schedule,
+            no_layerflow=no_layerflow,
         )
 
     @app.post("/api/plugins/{key}")
-    def approval(key: str, request: Approval):
+    def approval(key: str, request: Approval, current: Engine = active_engine):
         if preview_host:
             raise Problem("Python ファイルの登録はローカル版で行ってください。", 403)
-        db.approve(key, request.checksum, request.registered)
+        current.db.approve(key, request.checksum, request.registered)
         return {"id": key, "registered": request.registered}
 
     @app.get("/api/tools")
@@ -295,16 +322,16 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
         return Platform(current).delete_schedule(key, etag)
 
     @app.post("/api/rules")
-    def add_rule(rule: Rule):
-        return {"id": db.save_rule(rule)}
+    def add_rule(rule: Rule, current: Engine = active_engine):
+        return {"id": current.db.save_rule(rule)}
 
     @app.put("/api/rules/{key}")
-    def edit_rule(key: str, rule: Rule):
-        return {"id": db.save_rule(rule, key)}
+    def edit_rule(key: str, rule: Rule, current: Engine = active_engine):
+        return {"id": current.db.save_rule(rule, key)}
 
     @app.delete("/api/rules/{key}")
-    def remove_rule(key: str):
-        db.delete_rule(key)
+    def remove_rule(key: str, current: Engine = active_engine):
+        current.db.delete_rule(key)
         return {"id": key}
 
     @app.post("/api/preview")
@@ -319,9 +346,12 @@ def create_app(engine: Engine, *, monitor: bool = True, preview_host: str = "") 
     def runs(
         limit: int = Query(40, ge=1, le=200),
         offset: int = Query(0, ge=0),
+        status: str = Query("", max_length=32),
+        origin: str = Query("", max_length=32),
+        group: str = Query("", pattern="^(|function|layerflow)$"),
         current: Engine = active_engine,
     ):
-        return current.db.history(limit, offset)
+        return current.db.history(limit, offset, status=status, origin=origin, group=group)
 
     @app.get("/api/runs/{key}")
     def detail(

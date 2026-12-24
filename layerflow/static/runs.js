@@ -65,7 +65,7 @@ function runItems(run) {
     ${i.message&&i.status!=='skipped'?notice(i.message,i.status==='failed'?'danger':'','circle-alert'):''}
     ${i.status==='failed'&&!run.request?.draft?link('この原本で再試行','retry-source',`data-index="${index}"`,'rotate-cw'):''}
     ${i.files.map(f=>link(f,'open-silver',`data-path="${attr(f)}"`,'arrow-up-right')).join('')}
-  </div>`).join('') || `<p class="subtle">処理を準備しています…</p>`
+  </div>`).join('') || (run.status==='running'?`<p class="subtle">処理を準備しています…</p>`:run.total===0?'<p class="subtle">対象ファイルはありません。</p>':'')
 }
 export async function showRun(id,offset=0,submitted=false,failures=false,previousJob=null) {
   const current=await api(`runs/${id}?limit=50&offset=${offset}&failures_only=${failures}`)
@@ -75,7 +75,7 @@ export async function showRun(id,offset=0,submitted=false,failures=false,previou
   const more=current.item_count > offset+50
   const title=done?'実行結果':current.tool_id?'実行中':'変換を実行中'
   const tool=current.tool_id&&state.data.tools.find(t=>t.id===current.tool_id&&t.registered)
-  const details=(label,v)=>`<div class="code-box output-json"><div><span>${label}</span>${button('コピー','copy','copy-code','sm')}</div><pre>${esc(JSON.stringify(v,null,2))}</pre></div>`
+  const details=(label,v)=>`<div class="code-box output-json"><div><span>${label}</span>${button('コピー','copy','copy-code','sm')}</div><pre>${esc(typeof v==='string'?v:JSON.stringify(v,null,2))}</pre></div>`
   const retry=tool?button('もう一度実行','rotate-cw','invoke-tool','',`data-tool="${attr(tool.id)}" data-arguments="${attr(JSON.stringify(current.arguments))}"`):''
   const modalBody=`<div class="job" data-job="${attr(id)}" data-offset="${offset}">
     <div class="plan-title"><h3>${esc(current.label)}</h3>${status(current.status)}</div>

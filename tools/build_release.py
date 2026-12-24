@@ -29,6 +29,7 @@ SOURCES = (
     "docs/*.md",
     "docs/dashboard.png",
     "docs/tools.png",
+    "docs/layerflow.png",
     "docs/settings.png",
     "examples/layerflow.toml",
     "examples/meeting_notes.py",

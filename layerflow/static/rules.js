@@ -70,8 +70,11 @@ function readRule(form) {
     pattern:fd.get('pattern').trim() || '*',exclude:fd.get('exclude').trim(),extensions:exts
   }
 }
-actions['new-rule']=el=>editor(null,el.dataset.script)
-actions['edit-rule']=el=>editor(ruleById(el.dataset.id))
+async function prepareRule() {
+  if(state.data.platform_only||state.data.settings_only)await state.reload(true)
+}
+actions['new-rule']=async el=>{await prepareRule();editor(null,el.dataset.script)}
+actions['edit-rule']=async el=>{await prepareRule();editor(ruleById(el.dataset.id))}
 actions['copy-rule']=el=>editor(ruleById(el.dataset.id),null,true)
 actions['save-rule']=async()=>{
   const form=$('#rule-form')

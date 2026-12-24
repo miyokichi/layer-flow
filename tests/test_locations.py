@@ -267,6 +267,7 @@ def test_legacy_database_upgrade_keeps_current_outputs(engine, source, pair):
     # Reduce the two scoped tables to their actual v1 primary key and columns.
     with sqlite3.connect(engine.db.path) as db:
         db.executescript("""
+            DROP INDEX idx_runs_activity;
             DROP INDEX idx_runs_scope;
             ALTER TABLE runs DROP COLUMN scope;
             ALTER TABLE bundles RENAME TO old_index;
@@ -280,6 +281,11 @@ def test_legacy_database_upgrade_keeps_current_outputs(engine, source, pair):
         """)
     db.close()
     migrated = Engine(Workspace.open(engine.ws.home))
+    with migrated.db.db() as db:
+        assert [r["name"] for r in db.execute("PRAGMA index_info(idx_runs_activity)")] == [
+            "scope",
+            "started",
+        ]
     assert migrated.db.run(job["id"])["status"] == "success"
     assert Catalog(migrated).search("最初")
     assert convert(migrated)["skipped"] == 1

@@ -6,13 +6,19 @@ import zipfile
 from pathlib import Path
 
 from .automation import JobSpec, ScheduleSpec
+from .builtin_tools import EXAMPLES
 from .engine import Engine
 from .locations import DEMO_FOLDERS, DEMO_SHARE
 from .models import Rule, Selection, default_rules
-from .paths import Problem
+from .paths import Problem, linked
 from .platform import Platform
 
 SAMPLES = Path(__file__).with_name("samples") / "demo.zip"
+SAMPLE_TOOLS = (
+    ("部門別予算の合計", "csv_summary"),
+    ("案内先の重複を整理", "unique_lines"),
+    ("土日を除く 5 日後の期日", "date_offset"),
+)
 
 DEMO_RULES = {
     "slides": Rule(
@@ -58,13 +64,19 @@ def load_demo(engine: Engine) -> None:
     ws, db = engine.ws, engine.db
     marker = ws.state / "demo"
     if marker.exists():
+        if not _synthetic(marker):
+            raise Problem("デモ専用のフォルダを確認してください。")
         sample_jobs(engine)
         return
     if (
-        any(ws.bronze.iterdir())
+        linked(marker)
+        or ws.customized
+        or any(ws.plugins.iterdir())
+        or any(ws.bronze.iterdir())
         or any(p.name != ".layerflow-work" for p in ws.silver.iterdir())
         or db.rules() != dict(default_rules())
         or db.history()
+        or Platform(engine).automation.jobs()
         or db.settings().watch
         or (ws.home / "layerflow.toml").exists()
     ):
@@ -92,14 +104,7 @@ def load_demo(engine: Engine) -> None:
     sample_jobs(engine)
 
 
-def sample_jobs(engine: Engine):
-    """Offer examples once in a synthetic demo, without starting any automations."""
-    marker = engine.ws.state / "sample-jobs"
-    if marker.exists() or engine.db.rules() != DEMO_RULES or engine.ws.customized:
-        return
-    platform = Platform(engine, "demo")
-    if platform.jobs() or platform.schedules():
-        return
+def _initial_jobs(platform: Platform):
     job = platform.save_job(
         JobSpec(name="月次売上の更新", tool_id="layerflow.convert", arguments={"rule_id": "sheets"})
     )
@@ -111,14 +116,72 @@ def sample_jobs(engine: Engine):
             name="出張精算の関連資料を抽出", tool_id="layerflow.search", arguments={"query": "出張精算"}
         )
     )
-    platform.save_job(
-        JobSpec(
-            name="部門別予算の合計",
-            tool_id="csv_summary",
-            arguments={"csv_text": "部門,予算\n営業,180000\n人事,60000\n開発,120000", "column": "予算"},
-        )
+    name, tool_id = SAMPLE_TOOLS[0]
+    platform.save_job(JobSpec(name=name, tool_id=tool_id, arguments=EXAMPLES[tool_id]))
+
+
+def _synthetic(marker: Path) -> bool:
+    return (
+        not linked(marker)
+        and marker.is_file()
+        and marker.stat().st_size == len(b"synthetic")
+        and marker.read_bytes() == b"synthetic"
     )
-    marker.write_text("synthetic", encoding="utf-8")
+
+
+def sample_jobs(engine: Engine):
+    """Only seed known local examples in a synthetic demo, including an existing 2.0 demo."""
+    ws = engine.ws
+    legacy = ws.state / "sample-jobs"
+    marker = ws.state / "sample-tools"
+    if (
+        marker.exists()
+        or linked(marker)
+        or not _synthetic(ws.state / "demo")
+        or ws.customized
+        or (ws.home / "layerflow.toml").exists()
+        or engine.db.rules() != DEMO_RULES
+        or engine.db.settings().watch
+    ):
+        return
+    platform = Platform(engine, "demo")
+    if not _synthetic(legacy):
+        if legacy.exists() or linked(legacy) or platform.jobs() or platform.schedules():
+            return
+        _initial_jobs(platform)
+        legacy.write_bytes(b"synthetic")
+
+    # Never run a user-edited job even if it has the same name as an example.
+    jobs = {job["name"]: job for job in platform.jobs()}
+    completed = {row["job_id"] for row in engine.db.history() if row["origin"] == "demo"}
+    for name, tool_id in SAMPLE_TOOLS:
+        arguments = EXAMPLES[tool_id]
+        job = jobs.get(name)
+        if job is None:
+            if tool_id == "csv_summary":
+                continue  # Respect a deleted example in an older demo.
+            job = platform.save_job(JobSpec(name=name, tool_id=tool_id, arguments=arguments))
+            if tool_id == "date_offset":
+                platform.save_schedule(
+                    ScheduleSpec(
+                        job_id=job["id"],
+                        frequency="weekly",
+                        weekdays=[0, 1, 2, 3, 4],
+                        time="09:00",
+                        enabled=False,
+                    )
+                )
+        if (
+            job["origin"] == "demo"
+            and job["tool_id"] == tool_id
+            and job["arguments"] == arguments
+            and not job.get("problem")
+            and job["id"] not in completed
+        ):
+            run_id = platform.run_job(job["id"], etag=job["etag"], background=False)
+            if engine.db.run(run_id)["status"] != "success":
+                raise Problem(f"サンプルの実行に失敗しました。{name}")
+    marker.write_bytes(b"synthetic")
 
 
 def prepare_folder_demo(home: Path):

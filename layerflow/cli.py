@@ -1,4 +1,4 @@
-"""Command line launcher for LayerFlow."""
+"""Command line launcher for ToolDock and its LayerFlow document module."""
 
 from __future__ import annotations
 
@@ -21,7 +21,10 @@ from .platform import Platform, Scheduler
 
 
 def parser() -> argparse.ArgumentParser:
-    cli = argparse.ArgumentParser(prog="layerflow", description="社内資料の原本と変換結果を管理します。")
+    cli = argparse.ArgumentParser(
+        prog="layerflow",
+        description="ToolDock で Python ツールの登録、ジョブの実行、定期実行、LayerFlow の資料変換を管理します。",
+    )
     cli.add_argument(
         "--home",
         default=os.getenv("LAYERFLOW_HOME"),
@@ -61,7 +64,12 @@ def parser() -> argparse.ArgumentParser:
     search = sub.add_parser("search", help="Silver 内の本文を検索")
     search.add_argument("query")
     mcp = sub.add_parser("mcp", help="MCP サーバーを標準入出力で起動")
-    mcp.add_argument("--allow-run", action="store_true", help="有効なルールの実行も許可")
+    mcp.add_argument("--allow-run", action="store_true", help="公開されたツールや変換ルールの実行も許可")
+    mcp.add_argument(
+        "--no-layerflow",
+        action="store_true",
+        help="LayerFlow の資料管理を公開せず、AI に許可された関数だけを対象にする（--allow-tools を含む）",
+    )
     mcp.add_argument(
         "--allow-tools", action="store_true", help="AI が利用できるツール・ジョブ・スケジュールを公開"
     )
@@ -85,8 +93,10 @@ def main() -> int:
         if getattr(args, "cloud_preview", False) and args.command != "demo":
             raise Problem("クラウドプレビューには専用のデモ環境を使用してください。")
         home = args.home or ("demo-data" if args.command == "demo" else "data")
+        no_layerflow = args.command == "mcp" and args.no_layerflow
         engine = Engine(
-            Workspace.open(Path(home)),
+            Workspace.open(Path(home), platform_only=no_layerflow),
+            platform_only=no_layerflow,
             allow_offline=args.command
             in (
                 "serve",
@@ -103,7 +113,7 @@ def main() -> int:
             ),
         )
         db = engine.db
-        platform = Platform(engine, "cli")
+        platform = Platform(engine, "cli", include_documents=not no_layerflow)
         match args.command:
             case "init":
                 show({name: str(getattr(engine.ws, name)) for name in ("bronze", "silver", "plugins")})
@@ -202,6 +212,7 @@ def main() -> int:
                     allow_run=args.allow_run,
                     allow_tools=args.allow_tools,
                     allow_schedule=args.allow_schedule,
+                    no_layerflow=no_layerflow,
                 ).run(transport="stdio")
     except (Problem, OSError, json.JSONDecodeError, ValidationError, tomllib.TOMLDecodeError) as exc:
         print(str(exc), file=sys.stderr)

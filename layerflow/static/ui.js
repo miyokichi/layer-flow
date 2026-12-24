@@ -4,11 +4,13 @@ export const esc = v => String(v ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]))
 export const attr = esc
 export const state = {data:null, page:'dashboard', history:[], historyMore:false,
-  historyFilter:'', files:{layer:'bronze', term:'', folder:'', status:'', order:'recent', page:0, selection:new Set()},
+  historyFilter:'', historyOrigin:'',historyGroup:'',files:{layer:'bronze', term:'', folder:'', status:'', order:'recent', page:0, selection:new Set()},
   scriptQuery:'', scriptFilter:'', ruleQuery:'', ruleFilter:''}
 export const actions = {}
 export const pages = {
-  dashboard:['layout-dashboard','ダッシュボード'],
+  dashboard:['layout-dashboard','ホーム'],
+  layerflow:['layers-3','概要'],
+  preferences:['settings','設定'],
   files:['folder-closed','ファイル一覧'],
   rules:['workflow','変換ルール'],
   scripts:['boxes','ツール'],
@@ -16,8 +18,10 @@ export const pages = {
   schedules:['calendar-clock','スケジュール'],
   history:['history','実行履歴'],
   ai:['bot','AI 連携'],
-  settings:['settings','設定'],
+  settings:['folder-cog','フォルダ設定'],
 }
+export const documentPages=['layerflow','files','rules','settings']
+export const inLayerFlow=()=>documentPages.includes(state.page)
 export const icon = (name, size = 18, cls = '') =>
   `<svg width="${size}" height="${size}" class="ico ${cls}" aria-hidden="true"><use href="/static/icons.svg#${name}"/></svg>`
 export const button = (label, ico, action, cls='', data='') =>

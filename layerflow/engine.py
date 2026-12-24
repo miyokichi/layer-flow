@@ -86,11 +86,15 @@ class Plan:
 
 
 class Engine(Runner):
-    def __init__(self, workspace: Workspace, *, allow_offline: bool = False):
+    def __init__(
+        self, workspace: Workspace, *, allow_offline: bool = False, platform_only: bool = False
+    ):
         super().__init__(workspace)
         self.publisher = Publisher(workspace.silver, self.db, canonical=workspace.customized)
         self.input_prefix = f"source-{self.db.identity}-"
         self.startup_warning = ""
+        if platform_only:
+            return
         try:
             with self._lock().acquire(timeout=0):
                 self._recover()
@@ -339,14 +343,16 @@ class Engine(Runner):
 class Session:
     """Take one immutable pair of roots per request, including for long-running MCP clients."""
 
-    def __init__(self, engine: Engine):
+    def __init__(self, engine: Engine, *, platform_only: bool = False):
         self._engine = engine
+        self._platform_only = platform_only
         self._mutex = threading.Lock()
 
     def current(self) -> Engine:
         with self._mutex:
             if not self._engine.db.current():
-                self._engine = Engine(Workspace.open(self._engine.ws.home), allow_offline=True)
+                workspace = Workspace.open(self._engine.ws.home, platform_only=self._platform_only)
+                self._engine = Engine(workspace, allow_offline=True, platform_only=self._platform_only)
             return self._engine
 
 

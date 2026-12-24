@@ -16,7 +16,7 @@ REQUIREMENTS = ROOT / "requirements.txt"
 def install():
     python = ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not python.exists():
-        print("LayerFlow 専用の Python 環境を作成しています…", flush=True)
+        print("ToolDock 専用の Python 環境を作成しています…", flush=True)
         venv.EnvBuilder(with_pip=True).create(ENV)
     marker = ENV / ".layerflow-installed"
     checksum = hashlib.sha256(REQUIREMENTS.read_bytes()).hexdigest()
@@ -47,7 +47,7 @@ def main():
     if sys.version_info < (3, 11):  # noqa: UP036 - checks the system interpreter, before loading the app
         print("Python 3.11 以降が必要です。Python を更新してから再度起動してください。")
         return 2
-    parser = argparse.ArgumentParser(description="LayerFlow の初期設定と起動")
+    parser = argparse.ArgumentParser(description="ToolDock の初期設定と起動")
     parser.add_argument("--demo", action="store_true", help="サンプル用の別フォルダで起動")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-open", action="store_true")

@@ -1,4 +1,4 @@
-import {$,actions,api,attr,button,bytes,cancel,close,error,esc,extension,fileIcon,icon,iconBtn,
+import {$,inLayerFlow,actions,api,attr,button,bytes,cancel,close,error,esc,extension,fileIcon,icon,iconBtn,
   modal,notice,state,toast} from './ui.js'
 
 let queue=[]
@@ -113,13 +113,13 @@ function highlight(on) {
 document.addEventListener('dragover',e=>{
   if(!Array.from(e.dataTransfer.types).includes('Files'))return
   e.preventDefault()
-  if (dropping()&&state.page!=='settings'&&!state.data?.locations.bronze_read_only) highlight(true)
+  if (dropping()&&inLayerFlow()&&state.page!=='settings'&&!state.data?.locations.bronze_read_only) highlight(true)
 })
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)highlight(false)})
 document.addEventListener('drop',async e=>{
   e.preventDefault()
   highlight(false)
-  if(!dropping()||!state.data)return
+  if(!dropping()||!state.data||!inLayerFlow())return
   try {
     if(state.page==='settings')throw new Error('フォルダの場所は「参照」から選ぶか、パスを入力してください。')
     if(state.data.locations.bronze_read_only)throw new Error('Bronze は読み取り専用のため追加できません。')

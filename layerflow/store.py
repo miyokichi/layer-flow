@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS items(
 CREATE INDEX IF NOT EXISTS idx_items_run ON items(run_id, id);
 CREATE INDEX IF NOT EXISTS idx_items_rule ON items(rule_id, id);
 """
+# Use the same stored access policy before applying a list limit and before
+# retrieving an individual run's arguments, results or document items.
+VISIBLE_RUN = """(
+    :visibility='all'
+    OR (:visibility IN ('legacy','ai') AND run_id IS NULL)
+    OR (:visibility='ai' AND allow_ai=1)
+    OR (:visibility='functions' AND kind='function' AND allow_ai=1)
+)"""
+
 BUNDLES = """
 CREATE TABLE IF NOT EXISTS bundles(
     target TEXT NOT NULL, source TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns TEXT NOT NULL,
@@ -76,6 +85,7 @@ class Store:
                 db.execute("DROP TABLE bundles_v1")
             db.execute(BUNDLES)
             db.execute("CREATE INDEX IF NOT EXISTS idx_runs_scope ON runs(scope)")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_runs_activity ON runs(scope, started)")
             db.execute("INSERT OR IGNORE INTO settings VALUES('workspace_id', ?)", (identifier(),))
             self.identity = db.execute("SELECT value FROM settings WHERE key='workspace_id'").fetchone()[
                 0
@@ -372,23 +382,54 @@ class Store:
             )
             return {r["key"]: dict(r) for r in rows}
 
-    def history(self, limit: int = 50, offset: int = 0, *, visibility: str = "all") -> list[dict]:
+    def history(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        *,
+        visibility: str = "all",
+        status: str = "",
+        origin: str = "",
+        group: str = "",
+    ) -> list[dict]:
         with self.db() as db:
             return [
                 dict(r)
                 for r in db.execute(
-                    """SELECT id,label,origin,started,finished,status,total,
+                    f"""SELECT id,label,origin,started,finished,status,total,
                     success,failed,skipped,stop,message,tool_id,kind,job_id,schedule_id FROM runs
                     LEFT JOIN invocations ON run_id=runs.id
-                    WHERE scope=? AND (?='all' OR run_id IS NULL OR (?='ai' AND allow_ai=1))
-                    ORDER BY runs.rowid DESC LIMIT ? OFFSET ?""",
-                    (self.scope, visibility, visibility, limit, offset),
+                    WHERE scope=:scope AND {VISIBLE_RUN}
+                      AND (:status='' OR status=:status) AND (:origin='' OR origin=:origin)
+                      AND (:group='' OR :group=CASE WHEN kind='function' THEN 'function' ELSE 'layerflow' END)
+                    ORDER BY runs.rowid DESC LIMIT :limit OFFSET :offset""",
+                    {
+                        "scope": self.scope,
+                        "visibility": visibility,
+                        "limit": limit,
+                        "offset": offset,
+                        "status": status,
+                        "origin": origin,
+                        "group": group,
+                    },
                 )
             ]
 
-    def run(self, key: str, limit: int = 500, offset: int = 0, failures_only: bool = False) -> dict:
+    def run(
+        self,
+        key: str,
+        limit: int = 500,
+        offset: int = 0,
+        failures_only: bool = False,
+        *,
+        visibility: str = "all",
+    ) -> dict:
         with self.db() as db:
-            row = db.execute("SELECT * FROM runs WHERE id=? AND scope=?", (key, self.scope)).fetchone()
+            row = db.execute(
+                f"""SELECT runs.* FROM runs LEFT JOIN invocations ON run_id=runs.id
+                WHERE id=:key AND scope=:scope AND {VISIBLE_RUN}""",
+                {"key": key, "scope": self.scope, "visibility": visibility},
+            ).fetchone()
             if row is None:
                 raise Problem("実行履歴が見つかりません。", 404)
             binding = db.execute("SELECT * FROM invocations WHERE run_id=?", (key,)).fetchone()

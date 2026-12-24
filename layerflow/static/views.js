@@ -1,54 +1,13 @@
-import {state, pages, esc, attr, icon, button, iconBtn, link, pill, toggle, title, notice, empty, status, summary,
+import {state, esc, attr, icon, button, iconBtn, link, pill, toggle, title, notice, empty, status, summary,
   count, bytes, stats, ago, stamp, origins, scriptById, fileIcon, fmtBadge, option} from './ui.js'
 import {locationsPanel} from './locations.js'
+import {toolIcon,pinButton} from './workspace.js'
 
 export const folderSettings=()=>button('フォルダ設定','folder-cog','go','','data-page="settings"')
 export const mainActions = () => (state.data.locations.bronze_read_only||Object.keys(state.data.location_errors).length?
   folderSettings():button('ファイルを追加','upload','upload')) +
   button('一括実行','play','run','primary',state.data.history[0]?.status==='running'||Object.keys(state.data.location_errors).length?'disabled':'')
 
-export function sidebar() {
-  const d = state.data, watched = d.settings.watch
-  const item = key => `<a href="#${key}" ${state.page===key?'class="active" aria-current="page"':''}>${icon(pages[key][0],19)}<span>${pages[key][1]}</span>
-    ${key==='history' && d.history[0]?.status==='running' ? icon('loader-circle',16,'rotating') : ''}</a>`
-  return `<div class="brand-row"><a class="brand" href="#dashboard"><img alt="" src="/static/mark.svg" width="35" height="35">LayerFlow</a>
-    ${iconBtn('x','メニューを閉じる','sidebar','','mobile')}</div>
-    <nav>
-      <div class="nav-title">ワークスペース</div>
-      ${['dashboard','scripts','jobs','schedules','history'].map(item).join('')}
-      <div class="nav-line"></div>
-      <div class="nav-title">資料管理</div>
-      ${['files','rules'].map(item).join('')}
-      <div class="nav-line"></div>
-      <div class="nav-title">システム</div>
-      ${['ai','settings'].map(item).join('')}
-    </nav>
-    <div class="sidebar-foot">
-      ${d.downloadable ? `<a class="download-app" href="/LayerFlow.zip" download="LayerFlow.zip">${icon('download',16)}ローカル版を入手</a>` : ''}
-      <div class="watch">
-        <div>${icon('radio',18)}<strong>フォルダ監視</strong>${toggle(watched,'フォルダ監視','watch')}</div>
-        <p>${watched ? `<i class="alive"></i>${d.settings.interval} 秒ごとに自動変換` : '自動変換はオフです'}</p>
-      </div>
-      <button class="workspace" data-action="go" data-page="settings">
-        <span class="env-icon">${icon(d.cloud ? 'server':'hard-drive',20)}</span>
-        <span><strong>${d.demo?'デモ環境':d.cloud?'クラウド環境':'ローカル環境'}</strong>
-        <small>${Object.keys(d.location_errors).length?'接続を確認':d.settings_only?'フォルダ設定':'<i class="alive"></i>接続済み'}</small></span>${icon('chevrons-up-down',16)}
-      </button>
-    </div>`
-}
-
-export function topbar() {
-  const mac = navigator.platform?.toLowerCase().includes('mac')
-  return `<div class="bread">${iconBtn('panel-left','メニューを切り替え','sidebar')}
-    <span class="vline"></span><span class="crumb-root">ワークスペース</span>${icon('chevron-right',14,'crumb-root')}
-    <span class="current">${pages[state.page][1]}</span></div>
-    <div class="top-actions">
-      <button type="button" class="search-bar" data-action="search" title="ファイルを検索">${icon('search',17)}<span>ファイルを検索</span>
-        <kbd>${mac?'⌘':'Ctrl'} K</kbd></button>
-      ${iconBtn('refresh-cw','フォルダを再読み込み','reload')}
-      ${iconBtn('circle-help','使い方','help')}
-    </div>`
-}
 const relativeTime=value=>`<time datetime="${attr(value)}" title="${attr(stamp(value,true))}">${ago(value)}</time>`
 function layer(key) {
   const d=state.data, bronze=key==='bronze', list=d[key]
@@ -66,8 +25,8 @@ function layer(key) {
 }
 function banner() {
   const d=state.data, run=d.history[0]
-  const warnings = [...new Set([...d.warnings, ...d.plugin_errors, d.watcher.error].filter(Boolean))]
-  const invalid = d.rules.filter(r=>!r.usable)
+  const warnings = [...new Set([...(d.warnings||[]), ...d.plugin_errors, d.watcher?.error].filter(Boolean))]
+  const invalid = d.platform_only?[]:d.rules.filter(r=>!r.usable)
   if (invalid.length) warnings.push(`スクリプトの再登録が必要なルールが ${invalid.length} 件あります。`)
   return (run?.status === 'running' ? `<button data-action="show-run" data-id="${attr(run.id)}" class="running-bar">
     ${icon('loader-circle',16,'rotating')}${esc(run.label)} を実行中 <span>${run.success+run.failed+run.skipped} / ${run.total} 件</span>
@@ -75,16 +34,9 @@ function banner() {
     `<div class="alerts">${warnings.slice(0,3).map(w=>notice(w,'warn','triangle-alert')).join('')}</div>` : '')
 }
 
-export function dashboard() {
+export function layerflowView() {
   const d = state.data
-  const active=d.schedules.filter(row=>row.enabled)
-  const next=active.map(row=>row.next_run).filter(Boolean).sort()[0]
-  const tile=(id,num,sub)=>`<a href="#${id}"><span>${icon(pages[id][0],19)}</span><div>${pages[id][1]}<strong>${num}</strong><small>${esc(sub)}</small></div>${icon('chevron-right',16)}</a>`
-  return title('ダッシュボード',mainActions()) + banner() +
-    `<section class="work-counts">
-    ${tile('scripts',d.tools.filter(t=>t.registered).length,'関数の登録・実行')}
-    ${tile('jobs',d.jobs.length,d.jobs.some(j=>j.problem)?'設定の確認が必要です':'保存した実行条件')}
-    ${tile('schedules',d.schedules.length,next?'次回 '+stamp(next):d.schedules.length?'全て停止中':'定期実行を設定')}</section>` +
+  return title('資料管理',mainActions(),'共有フォルダの原本を、ルールに沿って使いやすい形式に変換します。') + banner() +
    `<div class="flow">${layer('bronze')}<div class="flow-arrow">${icon('arrow-right',19)}</div>${layer('silver')}</div>
     ${!d.bronze.length&&!d.locations.bronze_read_only&&!d.location_errors.bronze ? `<div class="get-started" data-action="upload">
       <div class="badge-icon">${icon('folder-up',23)}</div><div><h3>原本を追加して始めましょう</h3>
@@ -97,10 +49,11 @@ export function dashboard() {
           ${link('すべて見る','go','data-page="rules"')}</div></div>
       ${rulesTable(d.rules.slice(0,5))}
     </section>
-    <section class="card">
-      <div class="card-head"><h2>最近の実行履歴</h2>${link('すべて見る','go','data-page="history"')}</div>
-      ${historyTable(d.history.slice(0,4),true)}
-    </section>`
+    <div class="lf-extras">
+      <a class="card" href="#settings">${icon('folder-cog',22)}<span><b>フォルダ設定</b><small>保存先と自動変換の設定</small></span>${icon('chevron-right',16)}</a>
+      <button class="card" data-action="search">${icon('file-search',22)}<span><b>資料を検索</b><small>原本名と Silver の本文を検索</small></span>${icon('chevron-right',16)}</button>
+      <button class="card" data-action="layer-tools">${icon('boxes',22)}<span><b>LayerFlow のツール</b><small>変換・棚卸し・検索をジョブ化</small></span>${icon('chevron-right',16)}</button>
+    </div>`
 }
 function formatRule(script, rule) {
   if (!script) return pill('未登録','red')
@@ -151,7 +104,7 @@ export function historyTable(runs, compact=false) {
     <tbody>${runs.map(run=>{
       const elapsed = run.finished ? ((new Date(run.finished)-new Date(run.started))/1000).toFixed(1)+' 秒':'—'
       return `<tr class="clickable" data-action="show-run" data-id="${attr(run.id)}">
-        <td><button type="button" class="row-title"><span class="history-icon">${icon(run.origin==='watch'?'radio':'history',17)}</span>
+        <td><button type="button" class="row-title">${toolIcon(state.data.tools.find(t=>t.id===run.tool_id) || {kind:run.kind},true)}
           <strong>${esc(run.label)}</strong></button></td>
         <td>${status(run.status)}</td><td class="col-origin">${esc(origins[run.origin]||run.origin)}</td>
         <td title="${attr(summary(run))}">${run.success+run.skipped+run.failed} 件</td>
@@ -180,32 +133,53 @@ export function rulesView() {
     </div><div id="rules-list">${filteredRules()}</div></section>`
 }
 export function historyList() {
-  const filtered = state.history.filter(r=>!state.historyFilter||r.status===state.historyFilter)
-  return historyTable(filtered) + (state.historyMore ? `<div class="load-more">${button('さらに読み込む','chevron-down','history-more','sm')}</div>` : '')
+  if(!state.history.length&&(state.historyFilter||state.historyOrigin||state.historyGroup))
+    return empty('list-filter','該当する実行はありません','絞り込み条件を変えてお試しください。')
+  return historyTable(state.history) + (state.historyMore ? `<div class="load-more">${button('さらに読み込む','chevron-down','history-more','sm')}</div>` : '')
+}
+function activity(){
+  const days=state.data.activity.days
+  const total=days.reduce((sum,day)=>sum+day.total,0)
+  const failed=days.reduce((sum,day)=>sum+day.failed,0)
+  const max=Math.max(...days.map(day=>day.total),1)
+  const series=days.map(d=>{
+    const label=d.date.slice(5).replace('-','/')
+    const description=`${label}　${d.total} 件 ・ 成功 / 変更なし ${d.success} 件 ・ エラー ${d.failed} 件`
+    const bar=(n,cls)=>`<i class="${cls}" style="height:${n/max*100}%"></i>`
+    return `<span class="activity-day" title="${attr(description)}" aria-label="${attr(description)}">
+      <b>${d.total||''}</b>
+      <span>${bar(d.total-d.success-d.failed,'other')}${bar(d.failed,'bad')}${bar(d.success,'ok')}</span><small>${label}</small></span>`
+  }).join('')
+  return `<section class="card activity-panel"><div><h2>過去 14 日間</h2>
+    <p><strong>${count(total)}</strong> 件の実行</p>
+    <small>エラー ${count(failed)} 件 ・ 日本時間</small></div>
+    <div class="activity-plot" role="img" aria-label="過去 14 日間の日別実行件数">${series}</div></section>`
 }
 export function historyView() {
-  return title('実行履歴',button('再読み込み','refresh-cw','reload'),'処理ごとの成功・失敗、エラーの原因、出力先を確認できます。') +
-    `<section class="card"><div class="card-tools"><h2>実行ログ</h2><select id="history-filter" aria-label="ステータス">
+  return title('実行履歴',button('再読み込み','refresh-cw','reload'),'ツールの実行結果、使用した引数、エラーの詳細を確認できます。') +
+    activity()+`<section class="card"><div class="card-tools log-tools"><h2>実行ログ</h2><div class="actions">
+      <select id="history-group" aria-label="ツールの種類">${[['','すべての種類'],['function','Python 関数'],['layerflow','LayerFlow']].map(([k,v])=>option(k,v,state.historyGroup===k)).join('')}</select>
+      <select id="history-origin" aria-label="実行方法">${[['','すべての実行方法'],...Object.entries(origins)].map(([k,v])=>option(k,v,state.historyOrigin===k)).join('')}</select>
+      <select id="history-filter" aria-label="ステータス">
       ${[['','すべての状態'],['success','成功'],['partial','一部失敗'],['failed','失敗'],['skipped','変更なし'],['cancelled','中止'],['interrupted','中断'],['running','実行中']]
-        .map(([k,v])=>option(k,v,k===state.historyFilter)).join('')}</select></div>
+        .map(([k,v])=>option(k,v,k===state.historyFilter)).join('')}</select></div></div>
       <div id="history-list">${historyList()}</div></section>`
 }
 export function filteredScripts() {
   const filter=state.scriptFilter
   const weight=t=>!t.builtin?-1:t.kind==='function'?0:t.kind==='layerflow'?1:2
   const tools=state.data.tools.filter(t=>[t.name,t.id,t.category,t.extensions?.join(','),t.description].join(' ').toLowerCase().includes(state.scriptQuery.toLowerCase()) &&
-    (!filter || (filter==='custom'?!t.builtin:filter==='ai'?t.allow_ai:filter===t.kind))).sort((a,b)=>weight(a)-weight(b))
+    (!filter || (filter==='custom'?!t.builtin:filter==='ai'?t.allow_ai:filter==='layerflow'?t.kind!=='function':filter===t.kind))).sort((a,b)=>weight(a)-weight(b))
   if (!tools.length) return empty('boxes','該当するツールはありません','検索条件を変えるか、Python 関数を登録してください。')
   return tools.map(t=>{
     const data=`data-id="${attr(t.id)}"`, tool=`data-tool="${attr(t.id)}"`
-    const glyph=({'layerflow.convert':'workflow','layerflow.search':'file-search','layerflow.inventory':'layers-3',text_stats:'align-left',csv_summary:'chart-no-axes-combined'})[t.id]||'square-terminal'
     const converter=t.kind==='converter', params=Object.keys(t.input_schema.properties)
     return `<article class="script">
-      <div class="script-top">${converter?fileIcon(t.extensions[0],38):`<span class="tool-symbol ${t.kind}">${icon(glyph,22)}</span>`}
+      <div class="script-top">${toolIcon(t)}
         <div class="script-name"><h3>${esc(t.name)}</h3><code>${esc(t.id)}</code></div>
-        ${pill(t.builtin?t.category:t.registered?'登録済み':'未登録',t.builtin?'gray':t.registered?'green':'amber')}</div>
+        ${t.registered?pinButton(t):pill('未登録','amber')}</div>
       <p>${esc(t.description||'説明がありません。')}</p>
-      <div class="tool-support">${converter?`<span>${esc(t.extensions.slice(0,2).join(' / '))}${t.extensions.length>2?' ほか':''} ${icon('arrow-right',13)} ${esc(t.output)}</span>`:`<span>${icon('braces',14)} 引数 ${params.length}</span>`}
+      <div class="tool-support">${pill(!t.builtin?(t.registered?'登録済み':'カスタム'):t.kind==='function'?t.category:'LayerFlow',!t.builtin?'green':'gray')}${converter?`<span>${esc(t.extensions.slice(0,2).join(' / '))}${t.extensions.length>2?' ほか':''} ${icon('arrow-right',13)} ${esc(t.output)}</span>`:`<span>${icon('braces',14)} 引数 ${params.length}</span>`}
         ${t.allow_ai?`<span>${icon('bot',15)} AI</span>`:''}${t.schedulable?`<span>${icon('calendar-clock',14)} 定期実行</span>`:''}</div>
       <div class="script-foot">${link('詳細','script-detail',data)}
         <div class="actions">${t.registered ? (converter?button('ルール作成','plus','new-rule','sm',`data-script="${attr(t.id)}"`):button('ジョブ作成','plus','new-job','sm',tool))+
@@ -216,14 +190,14 @@ export function filteredScripts() {
 export function scriptsView() {
   const filters=[['','すべての種類'],['function','Python 関数'],['layerflow','LayerFlow'],['converter','ファイル変換'],['custom','カスタム'],['ai','AI 連携対応']]
   return title('ツール',button('再読み込み','refresh-cw','reload') + button('ツールを登録','plus','register','primary'),
-    'Python 関数や資料の処理を実行できます。繰り返し使う条件はジョブに保存します。') + banner() +
-    `<div class="card-tools bare">${filterInput('script-query','ツール名・ID・拡張子で検索',state.scriptQuery)}
+    'ツールを選んで実行するか、よく使う入力をジョブとして保存できます。') + banner() +
+    `<div class="card-tools bare">${filterInput('script-query','名前・ID・カテゴリで検索',state.scriptQuery)}
     <select id="script-filter" aria-label="種類">${filters.map(([v,k])=>option(v,k,state.scriptFilter===v)).join('')}</select></div>
     <div class="scripts-grid" id="scripts-list">${filteredScripts()}</div>`
 }
 export function settingsView() {
   const d=state.data
-  return title('設定','','資料の保存先と自動変換の動作を管理します。') +
+  return title('フォルダ設定','','資料の保存先と自動変換の動作を管理します。') +
     `<div class="settings-wrap">
       ${locationsPanel()}
       <section class="card setting"><h2>${icon('radio',20)}フォルダ監視</h2>
@@ -234,38 +208,37 @@ export function settingsView() {
         <p class="subtle">前回の自動スキャン　${d.watcher.last_scan ? stamp(d.watcher.last_scan,true):'未実行'}</p>
         ${d.watcher.error?notice(d.watcher.error,'warn'):''}
       </section>
-      <section class="card setting"><h2>${icon('info',20)}LayerFlow について</h2>
-        <p>バージョン ${esc(d.version)}　 /　${d.cloud?'クラウドプレビュー':'ローカル版'}${d.demo?'　 /　サンプル資料を使用中':''}</p>
-        <div class="setting-line"><div><h3>ツールの登録先</h3><code class="path">${esc(d.paths.plugins)}</code></div>
-          ${iconBtn('copy','登録先をコピー','copy-path',`data-path="${attr(d.paths.plugins)}"`)}</div>
-        ${link('使い方と対応形式','help')}
-      </section></div>`
+      </div>`
 }
 export function aiView() {
   const d = state.data
-  return title('AI 連携','','資料の検索、ツールの実行、スケジュールの管理を MCP 経由で AI に依頼できます。') +
+  return title('AI 連携','','MCP 対応の AI に公開するツールと操作を選び、接続設定をコピーします。') +
     `<div class="settings-wrap"><section class="card setting">
       <h2>${icon('plug',20)}MCP サーバーの接続設定</h2>
       ${d.cloud?notice('プレビューの資料はクラウド上にあります。手元の PC から使う場合は、ダウンロードしたアプリの「AI 連携」でその PC 用の設定をコピーしてください。','warn'):''}
         <p>このワークスペースを使う PC 上で、下の設定を AI クライアントの MCP 設定に追加し、クライアントを再起動してください。フォルダを変更すると、次のリクエストから新しい場所を参照します。</p>
       <div class="setting-line"><div><h3>ツールとジョブの参照を許可</h3>
-        <p>AI 対応ツールの引数、ジョブ、予定、実行結果を共有します。標準では資料の参照と変換履歴のみです。</p></div>
-        ${toggle(false,'ツールとジョブの参照を許可','ai-tools')}</div>
+        <p>AI 対応の Python ツールと、その引数・ジョブ・予定・実行結果を共有します。</p></div>
+        ${toggle(true,'ツールとジョブの参照を許可','ai-tools')}</div>
+      <div class="setting-line"><div><h3>LayerFlow の資料を共有</h3>
+        <p>原本の一覧、変換ルール、Silver の本文、変換履歴も AI に公開します。共有範囲は接続中のワークスペースです。</p></div>
+        ${toggle(false,'LayerFlow の資料を共有','ai-docs')}</div>
       <div class="setting-line"><div><h3>実行を許可</h3>
-        <p>有効な変換ルールを実行できます。ツールの参照も許可すると、AI 対応ツールとジョブも実行できます。</p></div>
+        <p>参照を許可したツールやジョブを実行できます。資料の共有が有効なら変換ルールも実行できます。</p></div>
         ${toggle(false,'実行を許可','ai-permission')}</div>
       <div class="setting-line"><div><h3>ジョブとスケジュールの管理を許可</h3>
         <p>参照と実行も有効になります。作成・変更・一時停止・削除が可能です。定期実行にはアプリかスケジューラーの起動が必要です。</p></div>
         ${toggle(false,'ジョブとスケジュールの管理を許可','ai-schedule')}</div>
       <div class="code-box"><div><span>mcp-config.json</span>${button('コピー','copy','copy-code','sm')}</div><pre id="config-code"></pre></div>
-      <p>このスイッチは設定例を切り替えます。既存の接続を変更する場合は、クライアント側で設定を更新してください。</p>
+      <p>スイッチはコピーする設定に反映されます。既存の接続を変更するにはクライアントの設定を更新してください。登録済みの予定は「スケジュール」で管理します。</p>
       ${notice('外部 AI に送る資料の範囲は、社内の情報管理ルールと接続先のデータ利用条件を確認して決めてください。','','shield-check')}
     </section>
     <section class="card setting"><h2>${icon('bot',20)}AI に依頼できること</h2>
-      <div class="prompt-list">${['毎週月曜の朝9時（日本時間）に、Excel のシート分割を実行するジョブを登録して。次回の予定も教えて。','「出張精算」が含まれる資料を検索し、原本名と該当箇所を示して。','変換ルールを確認して、未変換の資料と出力先を教えて。','直近の実行履歴から、失敗したファイルと原因をまとめて。']
+      <div class="prompt-list">${['利用できるツールを調べて、入力に必要な項目を教えて。','日付の計算ツールで今日から土日を除いて 5 日後の期日を教えて。','平日の日本時間 9 時に期日計算のジョブを実行する予定を登録して。次回の日時も確認して。']
        .map(s=>`<button type="button" data-action="copy-path" data-path="${attr(s)}">${esc(s)}${icon('copy',16)}</button>`).join('')}</div>
-      <h3>利用できるツール</h3><div class="tag-list">${['list_scripts','list_rules','list_files','search_silver','read_silver','preview_conversion','list_runs','get_run']
-        .map(s=>fmtBadge(s)).join('')}<span id="allow-tool" hidden>${fmtBadge('run_conversion','target')}</span>
+      <h3>利用できるツール</h3><div class="tag-list" id="ai-capabilities">${['list_runs','get_run'].map(s=>fmtBadge(s)).join('')}
+        <span id="ai-doc-list" hidden>${['list_scripts','list_rules','list_files','search_silver','read_silver','preview_conversion'].map(s=>fmtBadge(s)).join(' ')}</span>
+        <span id="allow-tool" hidden>${fmtBadge('run_conversion','target')}</span>
         <span id="ai-tools-list" hidden>${['list_tools','preview_tool','list_jobs','list_schedules','preview_schedule'].map(s=>fmtBadge(s)).join(' ')}</span>
         <span id="ai-tools-run" hidden>${['run_tool','run_job'].map(s=>fmtBadge(s,'target')).join(' ')}</span>
         <span id="ai-schedules-list" hidden>${['create_job','update_job','delete_job','create_schedule','update_schedule','pause_schedule','resume_schedule','delete_schedule'].map(s=>fmtBadge(s,'target')).join(' ')}</span></div>

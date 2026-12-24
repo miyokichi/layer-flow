@@ -27,9 +27,13 @@ def test_demo_and_idempotent_seed(engine):
     from layerflow.platform import Platform
 
     platform = Platform(engine)
-    assert len(platform.jobs()) == 3
-    assert [row["enabled"] for row in platform.schedules()] == [False]
-    assert len(snapshot["history"]) == 4
+    assert len(platform.jobs()) == 5
+    assert [row["enabled"] for row in platform.schedules()] == [False, False]
+    assert len(snapshot["history"]) == 7
+    recent = snapshot["history"][:3]
+    assert [row["tool_id"] for row in recent] == ["date_offset", "unique_lines", "csv_summary"]
+    assert all(row["status"] == "success" and row["origin"] == "demo" for row in recent)
+    assert engine.db.run(recent[2]["id"])["result"]["sum"] == 360000
     assert len(snapshot["bronze"]) == 24
     assert len(snapshot["silver"]) == 23
     assert sum(item["status"] == "pending" for item in snapshot["bronze"]) == 3

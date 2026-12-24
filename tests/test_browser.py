@@ -77,6 +77,7 @@ def close(page):
 def test_full_flow(engine, page, tmp_path):
     from playwright.sync_api import expect
 
+    page.locator("#sidebar nav a[href='#layerflow']").click()
     # A folder upload preserves paths, and selecting it twice never replaces the original.
     folder = tmp_path / "関西部門"
     (folder / "週報").mkdir(parents=True)
@@ -117,7 +118,7 @@ def test_full_flow(engine, page, tmp_path):
     page.locator('#modal [data-action="open-bronze"]').click()
     expect(page.locator("#modal")).to_contain_text(filename)
     close(page)
-    page.locator("#sidebar nav a[href='#files']").click()
+    page.locator("#layer-nav a[href='#files']").click()
     page.locator("#file-query").fill("今週")
     expect(page.locator(".choose-file")).to_have_count(1)
     page.locator(".choose-file").check()
@@ -146,7 +147,8 @@ def test_full_flow(engine, page, tmp_path):
     expect(page.locator("#match-preview")).to_contain_text("1 件")
     action(page, "save-rule").click()
     page.wait_for_selector("#modal", state="hidden")
-    page.locator("#sidebar nav a[href='#rules']").click()
+    page.locator("#sidebar nav a[href='#layerflow']").click()
+    page.locator("#layer-nav a[href='#rules']").click()
     page.locator("#rule-query").fill("TODO")
     row = page.locator(".rules-table tbody tr")
     expect(row).to_have_count(1)
@@ -178,12 +180,13 @@ def test_full_flow(engine, page, tmp_path):
     expect(page.locator("#config-code")).not_to_contain_text("--allow-run")
     action(page, "ai-permission").click()
     expect(page.locator("#config-code")).to_contain_text("--allow-run")
-    page.locator("#sidebar nav a[href='#settings']").click()
+    page.locator("#sidebar nav a[href='#layerflow']").click()
+    page.locator("#layer-nav a[href='#settings']").click()
     page.locator("#interval").fill("3")
     action(page, "interval").click()
     expect(page.locator("#toasts")).to_contain_text("スキャン間隔")
     action(page, "watch").click()
-    expect(page.locator("#sidebar .switch")).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#main .switch")).to_have_attribute("aria-checked", "true")
     (engine.ws.bronze / "監視確認.txt").write_text("監視テスト", encoding="utf-8")
     for _ in range(110):
         page.wait_for_timeout(100)
@@ -204,17 +207,34 @@ def test_mobile_navigation_and_forms(engine, page, source):
     source("営業部/毎月の売上.xlsx", b"invalid")
     page.set_viewport_size({"width": 390, "height": 844})
     page.reload()
-    expect(page.locator("h1")).to_contain_text("ダッシュボード")
+    expect(page.locator("h1")).to_contain_text("ホーム")
+    expect(page.locator(".rules-table")).to_have_count(0)
+    page.locator('#topbar [data-action="sidebar"]').click()
+    page.locator('#sidebar nav a[href="#layerflow"]').click()
+    expect(page.locator("h1")).to_contain_text("資料管理")
     assert page.locator(".rules-table .row-title").first.bounding_box()["height"] < 65
     assert not page.evaluate("document.documentElement.scrollWidth>innerWidth")
     action(page, "run").click()
     action(page, "confirm-run").click()
     expect(page.locator("#modal")).to_contain_text("変換できませんでした")
     close(page)
-    for route in ["rules", "scripts", "history", "ai", "settings", "files", "dashboard"]:
+    for route in ["files", "settings", "rules"]:
+        page.locator(f'#layer-nav a[href="#{route}"]').click()
+        page.wait_for_selector(f'#main[data-page="{route}"] h1')
+        assert not page.evaluate("document.documentElement.scrollWidth>innerWidth"), route
+    for route in [
+        "scripts",
+        "jobs",
+        "schedules",
+        "history",
+        "ai",
+        "preferences",
+        "dashboard",
+        "layerflow",
+    ]:
         page.locator('#topbar [data-action="sidebar"]').click()
         page.locator(f'#sidebar nav a[href="#{route}"]').click()
-        page.wait_for_timeout(170)
+        page.wait_for_selector(f'#main[data-page="{route}"] h1')
         assert not page.evaluate("document.documentElement.scrollWidth>innerWidth"), route
     action(page, "new-rule").click()
     expect(page.locator("#rule-form")).to_be_visible()
@@ -226,7 +246,7 @@ def test_select_only_one_file_in_rule_preview_and_retry_failed(page, engine, sou
 
     source("資料/01.txt", "有効")
     bad = source("資料/02.txt", b"\x00\x00")
-    page.reload()
+    page.locator('#sidebar nav a[href="#layerflow"]').click()
     action(page, "run-rule", '[data-id="texts"]').click()
     files = page.locator(".plan-list input")
     expect(files).to_have_count(2)
@@ -260,7 +280,8 @@ def test_select_existing_network_folder_and_create_output_from_picker(page, engi
     shared.mkdir()
     file = shared / "業務.txt"
     file.write_text("書き込みせずに変換", encoding="utf-8")
-    page.locator('#sidebar nav a[href="#settings"]').click()
+    page.locator('#sidebar nav a[href="#layerflow"]').click()
+    page.locator('#layer-nav a[href="#settings"]').click()
     bronze = page.locator("#bronze-path")
     silver = page.locator("#silver-path")
     expect(bronze).to_have_value(str(engine.ws.bronze))
@@ -307,7 +328,7 @@ def test_select_existing_network_folder_and_create_output_from_picker(page, engi
     page.reload()
     expect(bronze).to_have_value(str(shared))
     expect(silver).to_have_value(str(target))
-    page.locator('#sidebar nav a[href="#files"]').click()
+    page.locator('#layer-nav a[href="#files"]').click()
     expect(page.locator(".path-bar")).to_contain_text("読み取り専用")
     expect(page.locator("#file-list")).to_contain_text(file.name)
     expect(page.locator('[data-action="upload"],[data-action="new-folder"]')).to_have_count(0)
@@ -324,7 +345,7 @@ def test_select_existing_network_folder_and_create_output_from_picker(page, engi
     action(page, "save-locations").click()
     action(page, "apply-locations").click()
     expect(page.locator("#modal")).not_to_be_visible()
-    page.locator('#sidebar nav a[href="#files"]').click()
+    page.locator('#layer-nav a[href="#files"]').click()
     expect(page.locator("#file-list")).to_contain_text("まだありません")
     expect(page.locator('[data-action="new-folder"]')).to_be_visible()
     assert file.exists() and (target / "テキスト").exists()

@@ -146,7 +146,10 @@ async function openSilver(path,offset=0) {
   actions['read-next']=()=>openSilver(path,data.next_offset)
   actions['read-prev']=()=>openSilver(path,Math.max(0,offset-20000))
 }
-actions['open-silver']=el=>openSilver(el.dataset.path, Number(el.dataset.offset)||0)
+actions['open-silver']=async el=>{
+  if(state.data.platform_only||state.data.settings_only)await state.reload(true)
+  return openSilver(el.dataset.path, Number(el.dataset.offset)||0)
+}
 actions['new-folder']=()=>{
   modal('Bronze に新規フォルダを作成',`<label class="field">フォルダ名または相対パス
     <input id="new-directory" placeholder="例：営業部/提案資料" autofocus value="${attr(f.folder?f.folder+'/':'')}"></label>`,
@@ -164,7 +167,7 @@ actions['create-folder']=async()=>{
   toast('フォルダを作成しました')
 }
 actions.search=async()=>{
-  if(state.data.settings_only)await state.reload(true)
+  if(state.data.settings_only||state.data.platform_only)await state.reload(true)
   modal('ファイルを検索',`<label class="input-search global">${icon('search',20)}<input id="global-query" type="search"
     maxlength="200" autofocus placeholder="原本のファイル名、変換後の本文やパスを検索"></label>
     <div id="search-list"><p class="subtle">キーワードを入力すると、Bronze のファイル名と Silver の本文・パスを検索します。</p></div>`,'','wide search-modal')

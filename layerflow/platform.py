@@ -34,14 +34,26 @@ class Call:
 class Platform:
     """One caller, one request, one immutable view of tool definitions."""
 
-    def __init__(self, engine: Engine, origin="gui"):
+    def __init__(self, engine: Engine, origin="gui", *, include_documents: bool = True):
         self.engine = engine
         self.origin = origin
+        self.include_documents = include_documents
         self.automation = Automation(engine.db)
 
+    def _refresh(self):
+        return Platform(self.engine, self.origin, include_documents=self.include_documents)
+
     @cached_property
+    def _discovery(self):
+        return self.engine.db.scripts()
+
+    @property
     def scripts(self):
-        return self.engine.db.scripts()[0]
+        return self._discovery[0]
+
+    @property
+    def plugin_errors(self):
+        return self._discovery[1]
 
     @cached_property
     def documents(self):
@@ -49,11 +61,22 @@ class Platform:
 
     @cached_property
     def registry(self):
+        if not self.include_documents:
+            return {
+                key: script.public() for key, script in self.scripts.items() if isinstance(script, Tool)
+            }
         native = self.documents.tools()
         scripts = [s.public() if isinstance(s, Tool) else converter(s) for s in self.scripts.values()]
         return {tool["id"]: tool for tool in [*native, *scripts]}
 
     def tools(self):
+        if self.origin == "gui":
+            from .builtin_tools import EXAMPLES
+
+            return [
+                {**tool, "example": EXAMPLES[key]} if key in EXAMPLES else tool
+                for key, tool in self.registry.items()
+            ]
         return [
             tool
             for tool in self.registry.values()
@@ -85,6 +108,8 @@ class Platform:
         return data
 
     def _visible(self, job):
+        if not self.include_documents and job["tool_id"] not in self.registry:
+            return False
         if self.origin != "mcp":
             return True
         try:
@@ -96,6 +121,8 @@ class Platform:
     def jobs(self):
         jobs = []
         for job in self.automation.jobs():
+            if not self.include_documents and job["tool_id"] not in self.registry:
+                continue
             try:
                 self.resolve(job["tool_id"], job["arguments"], revision=job["revision"])
                 job["problem"] = ""
@@ -108,7 +135,7 @@ class Platform:
 
     def schedules(self):
         rows = self.automation.schedules()
-        if self.origin == "mcp":
+        if self.origin == "mcp" or not self.include_documents:
             allowed = {job["id"] for job in self.jobs()}
             rows = [row for row in rows if row["job_id"] in allowed]
         return rows
@@ -192,9 +219,7 @@ class Platform:
                 call.selection, binding=binding, allow_empty=bool(schedule)
             )
             # The planner reads the registry and rules from disk. Reject a change during scanning.
-            Platform(self.engine, self.origin).resolve(
-                key, args, revision=call.revision, recurring=bool(schedule)
-            )
+            self._refresh().resolve(key, args, revision=call.revision, recurring=bool(schedule))
             if job:
                 work.label = label
             return work
@@ -210,14 +235,14 @@ class Platform:
 
     def run(self, tool_id, arguments, *, revision=None, plan_token=None, background=True):
         def prepare():
-            current = Platform(self.engine, self.origin)
+            current = self._refresh()
             return current._work(current.resolve(tool_id, arguments, revision=revision), plan_token)
 
         return self.engine.dispatch(prepare, origin=self.origin, background=background)
 
     def run_job(self, key, *, etag=None, plan_token=None, schedule=None, background=True):
         def prepare():
-            current = Platform(self.engine, self.origin)
+            current = self._refresh()
             job = current.job(key, etag)
             call = current.resolve(
                 job["tool_id"], job["arguments"], revision=job["revision"], recurring=bool(schedule)

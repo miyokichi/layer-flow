@@ -172,10 +172,10 @@ class Workspace:
         pair = [os.path.normcase(self.portable(p)) for p in (self.bronze, self.silver)]
         return hashlib.sha256(json.dumps(pair).encode("utf-8")).hexdigest()
 
-    def validate_layout(self):
+    def validate_layout(self, *, probe_drives: bool = True):
         paths = [self.bronze, self.silver, self.plugins, self.state]
         for index, path in enumerate(paths):
-            if drive_root(path):
+            if probe_drives and drive_root(path):
                 raise Problem(f"ディスク全体は指定できません。資料用のフォルダを選んでください。{path}")
             if any(overlap(path, other) for other in paths[:index]):
                 raise Problem(
@@ -207,7 +207,7 @@ class Workspace:
         )
 
     @classmethod
-    def open(cls, home: str | Path) -> Workspace:
+    def open(cls, home: str | Path, *, platform_only: bool = False) -> Workspace:
         root = Path(home).expanduser().resolve()
         root.mkdir(exist_ok=True, parents=True)
         ws = cls.defaults(root)
@@ -233,7 +233,11 @@ class Workspace:
                             )
             finally:
                 db.close()
-        ws.validate_layout()
+        # Metadata requests need the pair of path names for scope, even when
+        # network shares (including mapped Windows drives) are unreachable.
+        ws.validate_layout(probe_drives=not platform_only)
+        if platform_only:
+            return ws
         # Never recreate an external folder after a network disconnection.
         if not ws.customized:
             for path in (ws.bronze, ws.silver):
